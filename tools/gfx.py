@@ -30,7 +30,8 @@ def glyph(h):
         for x in range(7, 0, -1):
             if not px[y, x] and px[y - 1, x - 1] == 1:
                 px[y, x] = 2
-    return px
+    shade = np.array([7, 7, 8, 8, 8, 9, 9, 9])[:, None]       # relieve: claro arriba, oscuro abajo
+    return np.where(px == 1, shade, px)
 
 
 def cell(kind):
@@ -68,13 +69,19 @@ def tiles_bg():
         t += [b[y:y + 8, 4:] for b in c]
     # letras de los nombres de fila, bajadas 4 pixeles para centrarlas en las celdas de 16
     low = [np.vstack([np.zeros((4, 8), int), glyph(F[ord(ch) - 32]), np.zeros((4, 8), int)]) for ch in NAMES]
-    return t + [g[:8] for g in low] + [g[8:] for g in low]
+    led = np.zeros((8, 8), int)                               # led con el relieve de los pads; el color lo da la paleta
+    led[0:7, 0:7] = 4
+    led[4:7, 0:7] = 5
+    led[0, 0:7] = led[0:7, 0] = 3
+    led[6, 0:7] = led[0:7, 6] = 6
+    led[0, 0] = led[0, 6] = led[6, 0] = led[6, 6] = 0
+    return t + [g[:8] for g in low] + [g[8:] for g in low] + [led, led]
 
 
 def lane_rows(lanes):
     """Texto de cada fila como numeros de tile de la mitad de arriba (la de abajo esta len(NAMES) despues)."""
     first = CELLS + 2 * (2 * len(KINDS) + len(KINDS) ** 2)
-    return "t_lanes:\n" + "".join("  .byte " + ",".join(str(first + NAMES.index(c)) for c in l.ljust(4)) + "\n" for l in lanes)
+    return f"BAR = {first + 2 * len(NAMES)}\nt_lanes:\n" + "".join("  .byte " + ",".join(str(first + NAMES.index(c)) for c in l.ljust(4)) + "\n" for l in lanes)
 
 
 def bottle():
@@ -108,6 +115,7 @@ def sprites():
             s[y, 32 + x] = 3 if d < 1.3 else 4 if d < 2.4 else 5 if d < 3.2 else 0
     for y in range(5):
         s[y, 40 + y:51 - y] = 1
+    s[:8, 48:56] = 6                                          # fondo del cursor de texto
     return s
 
 
@@ -127,12 +135,15 @@ DARK = "787878 5c5c5c 383838"
 
 
 def palettes():
-    text = lambda c: ["08080c", c, "202024"]
+    # 0-2 fondo, color y sombra; 3-6 led con relieve; 7-9 degradado de las letras
+    text = lambda c, led, letters: ["08080c", c, "202028"] + led.split() + letters.split()
     pad = lambda on: ["08080c", "ffffff", "202024"] + GRAY.split() + on.split() + ["ffffff"] + DARK.split()
-    bg = [text("ffffff"), text("f83028"), text("8c8c8c"), text("38e838"), text("f8c020"),
-          pad("ff7060 e81818 c00808 700000"), pad("ffc860 f09018 c86c08 703800"), text("60c0ff")]
+    bg = [text("ffffff", "ffffff e8e8e8 c8c8c8 888888", "ffffff d8dcec 98a0bc"), text("f83028", "ff8070 e81818 c00808 700000", "ffa898 ff4838 c01818"),
+          text("8c8c8c", "606060 404040 343434 202020", "a8a8b0 80808c 585864"), text("38e838", "a0ffa0 38d838 20a820 0c600c", "c0ffc0 40e840 189c30"),
+          text("f8c020", "ffe890 f0b818 c88c08 704800", "fff4b0 f8c428 c87c10"),
+          pad("ff7060 e81818 c00808 700000"), pad("ffc860 f09018 c86c08 703800"), text("60c0ff", "c0e8ff 60c0ff 3090e0 104880", "d0f0ff 60c0ff 3078d8")]
     ob = [["000000", "b8ffb8", "60e860", "20b830", "108020", "085010", "a06010", "f8f8f8", "d02020"],       # botella
-          ["000000", "fff060", "a07000", "ffffff", "40ff40", "108010"]]                                       # cursor y luces
+          ["000000", "fff060", "a07000", "ffffff", "40ff40", "108010", "203070"]]                                       # cursor y luces
     out = b""
     for p in bg + [[]] * 0 + ob:
         out += b"".join(rgb(c).to_bytes(2, "little") for c in p).ljust(32, b"\0")

@@ -17,6 +17,10 @@ S_MUTE = SONG+16           ; 8 filas de bateria
 S_MUTEM = SONG+17          ; bajo y synths
 S_PLEN = SONG+32
 S_ORDER = SONG+128
+S_PARM = SONG+64           ; mixer: 11 volumenes, 11 paneos, 11 ecos y los 3 valores del eco
+S_INST = SONG+256          ; 2 bancos x 8 instrumentos x 8 bytes
+SONGLEN = $2200            ; detras quedan dos canciones guardadas
+CLIP   = $1200             ; patron copiado
 PATHI  = $02               ; los patrones empiezan en $70:0200, 256 bytes cada uno
 
 GX     = 48                ; grilla: x inicial, 12 por paso
@@ -93,6 +97,23 @@ oamx:    .res 2
 st:      .res 16
 msg:     .res 1            ; aviso temporal en la linea de ayuda
 msgn:    .res 1
+; --- pestanas ---
+tab:     .res 1            ; 0 SEQ 1 TRK 2 INS 3 MIX 4 SONG 5 DEMO
+tfld:    .res 1            ; TRK: nota, instrumento, efecto, valor
+trk:     .res 1
+cins:    .res 1            ; INS: instrumento y renglon
+cpar:    .res 1
+cmix:    .res 1            ; MIX: 0-10 pistas, 11-13 eco
+sx:      .res 1            ; SONG
+sy:      .res 1
+cdemo:   .res 1            ; DEMO
+conf:    .res 1            ; renglon esperando la segunda A
+v0:      .res 1
+v1:      .res 1
+v2:      .res 1
+pofs:    .res 2
+vu:      .res 11
+vup:     .res 11
 
 .code
 ; ------------------------------------------------------------
@@ -200,6 +221,16 @@ start:
   bne @m
   bra @have
 @new:
+  lda f:SONG               ; cancion de la primera version: se conserva y se le suma lo nuevo
+  cmp #'B'
+  bne @demo
+  lda f:SONG+3
+  cmp #'1'
+  bne @demo
+  jsr upgrade
+  bra @have
+@demo:
+  lda #0
   jsr load_demo
 @have:
   lda #1
@@ -233,7 +264,7 @@ main:
   lda #1
   sta ready
 @w:
-  wai
+  jsr vu_read
   jsr poll
   lda ready
   bne @w
@@ -245,14 +276,16 @@ main:
   lda dirty
   beq @nd
   stz dirty
-  lda #3
+  jsr tab_x
+  lda a:tab_n,x
   sta stage
 @part:
   jsr draw_part
 @nd:
   jsr poll
+  jsr meters
   jsr sprites
-  bra main
+  jmp main
 
 vram:                      ; A:X origen, Y bytes, a la direccion ya puesta en $2116
   stx $4302
@@ -385,6 +418,46 @@ input:
   beq @nst
   jsr toggle
 @nst:
+  lda tab
+  beq in_seq
+  asl a
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  jmp (tab_in,x)
+
+in_seq:
+  jsr pat_lr
+  lda pad
+  and #J_B
+  beq @nob
+  jmp in_note
+@nob:
+  lda pad
+  and #J_Y
+  beq @noy
+  jmp in_y
+@noy:
+  lda new
+  and #J_U+J_D+J_L+J_R
+  beq @nd
+  jsr cursor
+@nd:
+in_ax:
+  lda newl
+  and #K_A
+  beq @na
+  jsr put_step
+@na:
+  lda newl
+  and #K_X
+  beq @nx
+  jsr put_acc
+@nx:
+  rts
+
+pat_lr:
   lda newl
   and #K_L
   beq @nl
@@ -401,31 +474,6 @@ input:
   and #31
   jsr set_pat
 @nr:
-  lda pad
-  and #J_B
-  beq @nob
-  jmp in_note
-@nob:
-  lda pad
-  and #J_Y
-  beq @noy
-  jmp in_inst
-@noy:
-  lda new
-  and #J_U+J_D+J_L+J_R
-  beq @nd
-  jsr cursor
-@nd:
-  lda newl
-  and #K_A
-  beq @na
-  jsr put_step
-@na:
-  lda newl
-  and #K_X
-  beq @nx
-  jsr put_acc
-@nx:
   rts
 
 set_pat:                   ; patron a la vista; en bucle entra al terminar el actual
@@ -504,22 +552,22 @@ in_sel:
   and #J_L+J_R
   beq @nw
   stz seltap
-  inc dirty
   lda new
   and #J_R
   beq @wl
-  lda f:S_SWING
-  cmp #7
-  bcs @nw
+  lda tab
   inc a
+  cmp #6
+  bcc @sw
+  lda #0
   bra @sw
 @wl:
-  lda f:S_SWING
-  beq @nw
+  lda tab
   dec a
+  bpl @sw
+  lda #5
 @sw:
-  sta f:S_SWING
-  jsr resend
+  jsr set_tab
 @nw:
   lda newl
   and #K_L+K_R
@@ -548,41 +596,16 @@ in_sel:
   and #K_A                 ; silencio de la fila
   beq @nm
   stz seltap
+  lda tab
+  cmp #2
+  bcs @nm
   inc dirty
+  lda cury
   jsr mute
 @nm:
-  lda new
-  and #J_ST
-  beq @nr
-  stz seltap
-  lda #90
-  sta msg
-  stz msgn
-  inc dirty
-@nr:
-  lda pad                  ; Select + Start un segundo y medio: demo original
-  and #J_ST
-  beq @x
-  lda seltap
-  bne @x
-  lda msg
-  cmp #1
-  bne @x
-  lda msgn
-  bne @x
-  jsr stop
-  jsr load_demo
-  jsr send_kit
-  lda #1
-  sta msgn
-  lda #120
-  sta msg
-  inc dirty
-@x:
   rts
 
-mute:
-  lda cury
+mute:                      ; fila A
   cmp #8
   bcs @m
   jsr bitof
@@ -917,13 +940,20 @@ play_go:
   sta npat
   lda smode
   beq @p
-  lda f:S_ORDER
+  jsr start_pos            ; en SONG, desde la posicion del cursor
+  sta npos
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  lda f:S_ORDER,x
   sta npat
 @p:
   lda npat
   sta vpat
   stz vstep
-  stz vpos
+  lda npos
+  sta vpos
   jsr poll_cnt
   sta lastcnt
   lda #1
@@ -1237,7 +1267,53 @@ apu_setup:
   lda $2143
   cmp #$5A
   bne @w
-  jmp send_kit
+send_song:                 ; todos los valores de la cancion al motor
+  jsr send_kit
+  ldx #0
+@p:
+  jsr send_par
+  inx
+  cpx #164
+  bne @p
+  rts
+; valor X de la cancion (0-127 instrumentos, 128-163 mixer y eco). Conserva X
+send_par:
+  phx
+  stx t0
+  lda t0
+  sta a1
+  cpx #128
+  bcs @mix
+  and #7
+  pha
+  lda f:S_INST,x
+  sta a2
+  pla
+  bne @n0
+  lda a2                   ; familia de ondas -> primer sample
+  asl a
+  adc a2
+  asl a
+  asl a
+  asl a
+  sta a2
+  bra @go
+@n0:
+  cmp #3
+  bne @go
+  lda a2                   ; ADSR encendido
+  ora #$80
+  sta a2
+  bra @go
+@mix:
+  lda f:S_PARM-128,x
+  sta a2
+@go:
+  lda #$19
+  sta ac
+  jsr apu
+  plx
+  rts
 
 ; Carga el motor y los samples con el protocolo del IPL
 apu_boot:
@@ -1310,21 +1386,66 @@ apu_boot:
 
 ; ------------------------------------------------------------
 ;  Cancion demo -> RAM con bateria, con el resto de los patrones vacios
-load_demo:
+load_demo:                 ; A = numero de demo
+  sta t0
+  asl a
+  asl a
+  adc t0
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  lda a:demos,x
+  sta sp3
+  lda a:demos+1,x
+  sta sp3+1
+  lda a:demos+2,x
+  sta sp3+2
+  ldy a:demos+3,x
+  sty t2
   ldx #0
+  ldy #0
 @c:
-  lda f:DEMO,x
+  lda [sp3],y
   sta f:SONG,x
   inx
-  cpx #DEMO_LEN
+  iny
+  cpy t2
   bne @c
   lda #0
 @z:
   sta f:SONG,x
   inx
-  cpx #$2200
+  cpx #SONGLEN
   bne @z
   stz epat
+  rts
+
+upgrade:                   ; mixer e instrumentos de la primera demo, y la marca nueva
+  lda a:demos
+  sta sp3
+  lda a:demos+1
+  sta sp3+1
+  lda a:demos+2
+  sta sp3+2
+  ldy #64
+@m:
+  jsr @c
+  cpy #128
+  bne @m
+  ldy #256
+@i:
+  jsr @c
+  cpy #512
+  bne @i
+  lda #'2'
+  sta f:SONG+3
+  rts
+@c:
+  tyx
+  lda [sp3],y
+  sta f:SONG,x
+  iny
   rts
 
 ; ------------------------------------------------------------
@@ -1376,6 +1497,42 @@ put2:
   pla
   ora #$30
   jmp putc
+
+putnote:                   ; nota A (2 o mas) de la pista trk
+  phy
+  sec
+  sbc #2
+  ldy #1                   ; el bajo empieza en C1, los synths en C2
+  pha
+  lda trk
+  beq @b
+  iny
+@b:
+  pla
+@o:
+  cmp #12
+  bcc @d
+  sbc #12
+  iny
+  bra @o
+@d:
+  sty t2
+  rep #$20
+  and #$FF
+  asl a
+  clc
+  adc #t_notes
+  tay
+  sep #$20
+  lda $0000,y
+  jsr putc
+  lda $0001,y
+  jsr putc
+  lda t2
+  ora #$30
+  jsr putc
+  ply
+  rts
 
 putpat:                    ; patron A como A1..D8
   pha
@@ -1456,19 +1613,61 @@ loading:
   rts
 
 draw:
-  jsr cls
-  lda #3
-  sta stage
+  jsr full
 @a:
   jsr draw_part
   lda stage
   bne @a
   rts
 
+full:                      ; borra todo y redibuja la pestana
+  jsr cls
+  stz dirty
+  jsr tab_x
+  lda a:tab_n,x
+  sta stage
+  rts
+
+tab_x:                     ; X = pestana
+  lda tab
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  rts
+
+set_tab:
+  sta tab
+  stz conf
+  ldx #21                  ; medidores desde cero
+@v:
+  stz vu,x
+  dex
+  bpl @v
+  lda tab
+  cmp #1                   ; TRK solo muestra las pistas melodicas
+  bne @x
+  lda cury
+  cmp #8
+  bcs @x
+  lda #8
+  sta cury
+@x:
+  jmp full
+
 draw_part:
   dec stage
   lda stage
   beq head
+  jsr tab_x
+  rep #$20
+  txa
+  asl a
+  tax
+  sep #$20
+  jmp (tab_draw,x)
+
+draw_seq:
   jsr view_pat
   stz t3                   ; fila
   lda #6
@@ -1502,42 +1701,27 @@ head:
   cpx #64
   bne @z
   sep #$20
-  ; --- titulo
+  ; --- pestanas
+  ldx #1*64+2
+  ldy #t_tabs
+  stz t0
+@tb:
+  lda #GRAY
+  sta col
+  lda t0
+  cmp tab
+  bne @tg
   lda #RED
   sta col
-  ldx #1*64+2
-  ldy #t_title
+@tg:
   jsr puts
-  lda #YELLOW
-  sta col
-  inx
-  inx
-  lda f:S_KIT
-  asl a
-  asl a
-  asl a
-  rep #$20
-  and #$FF
-  clc
-  adc #t_kits
-  tay
-  sep #$20
-  jsr puts
-  lda #WHITE
-  sta col
-  ldx #1*64+38
-  ldy #S_NAME&$FFFF
-@nm:
-  phy
-  phx
-  tyx
-  lda f:SONG&$FF0000,x
-  plx
-  jsr putc
-  ply
   iny
-  cpy #(S_NAME&$FFFF)+8
-  bne @nm
+  inx
+  inx
+  inc t0
+  lda t0
+  cmp #6
+  bne @tb
   ; --- estado
   ldx #2*64+2
   lda #GREEN
@@ -1574,15 +1758,28 @@ head:
   sta col
   ldy #t_bpm
   jsr puts
-  lda f:S_SWING
-  ora #$30
-  jsr putc
+  lda #YELLOW
+  sta col
+  lda f:S_KIT
+  asl a
+  asl a
+  asl a
+  rep #$20
+  and #$FF
+  clc
+  adc #t_kits
+  tay
+  sep #$20
+  jsr puts
+  lda tab
+  bne @nonum
   ; --- numeros de paso
   lda #GRAY
   sta col
   ldx #3*64+12
   ldy #t_nums
   jsr puts
+@nonum:
   jsr view_pat
   jmp help
 
@@ -1701,6 +1898,25 @@ states:
 @x:
   rts
 
+; col = tono de la pista t3, o gris si A (silencio) no es cero
+lane_color:
+  phx
+  pha
+  lda t3
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  lda a:lane_col,x
+  sta col
+  pla
+  beq @x
+  lda #GRAY
+  sta col
+@x:
+  plx
+  rts
+
 ; dibuja la fila t3: nombre y 16 celdas (cada par ocupa 3 tiles)
 row:
   jsr row_x
@@ -1725,10 +1941,7 @@ row:
   jsr bitof
   and f:S_MUTEM
 @mc:
-  beq @w
-  lda #GRAY
-@w:
-  sta col
+  jsr lane_color
   plx
   phx
   inx
@@ -1809,13 +2022,32 @@ help:
   beq @nomsg
   lda #YELLOW
   sta col
-  ldy #t_hold
-  lda msgn
-  beq @m
-  ldy #t_done
-@m:
+  lda msgn                 ; mensaje msgn
+  asl a
+  rep #$20
+  and #$FF
+  phx
+  tax
+  lda a:msgs,x
+  plx
+  tay
+  sep #$20
   jmp puts
 @nomsg:
+  lda tab
+  beq @seq
+  dec a
+  asl a
+  rep #$20
+  and #$FF
+  phx
+  tax
+  lda a:helps,x
+  plx
+  tay
+  sep #$20
+  jmp puts
+@seq:
   lda cury
   cmp #8
   bcs @mel
@@ -1829,39 +2061,14 @@ help:
   lda [pp],y
   cmp #2
   jcc @empty
-  phy
-  sec
-  sbc #2
-  ldy t1                   ; el bajo empieza en C1, los synths en C2
-  beq @b
-  clc
-  adc #12
-@b:
-  ldy #$FFFF
-  sec
-@o:
-  iny
-  sbc #12
-  bcs @o
-  adc #12
-  sty t2
-  rep #$20
-  and #$FF
-  asl a
-  clc
-  adc #t_notes
-  tay
-  sep #$20
+  pha
   lda #WHITE
   sta col
-  lda $0000,y
-  jsr putc
-  lda $0001,y
-  jsr putc
-  lda t2
-  clc
-  adc #'1'
-  jsr putc
+  lda t1
+  sta trk
+  pla
+  phy
+  jsr putnote
   inx
   inx
   lda #'I'
@@ -1957,12 +2164,19 @@ sprites:
   lda #$2A                 ; los tres primeros son de 16x16
   sta OAMHI
   ; cursor
+  lda tab
+  beq @scur
+  lda #$F0
+  sta t0+1
+  bra @cur
+@scur:
   lda curx
   jsr step_x
   sta t0
   lda cury
   jsr lane_y
   sta t0+1
+@cur:
   lda #2
   sta t1
   lda #$32
@@ -1999,6 +2213,10 @@ sprites:
   lda #$20
   sta t1
   jsr spr
+  lda tab
+  beq @lights
+  jmp hilite
+@lights:
   ; luces de cada fila
   stz t2
 @l:
@@ -2085,23 +2303,41 @@ lane_y:                    ; A = fila -> A = y
   rts
 
 ; ------------------------------------------------------------
-magic:   .byte "BBS1"
+magic:   .byte "BBS2"
 bits:    .byte 1,2,4,8,16,32,64,128
 tofs:    .byte 32,80,128,0
 penta:   .byte 0,3,5,7,10,12,15,17
 t_title: .byte "BOTTLE BEATS",0
 t_load:  .byte "LOADING SAMPLES",0
+t_tabs:  .byte "SEQ",0,"TRK",0,"INS",0,"MIX",0,"SONG",0,"DEMO",0
 t_play:  .byte "PLAY ",0
 t_stop:  .byte "STOP ",0
 t_pat:   .byte "LOOP ",0
 t_song:  .byte "SONG ",0
-t_bpm:   .byte "BPM SW",0
+t_bpm:   .byte "BPM ",0
 t_kits:  .byte "909",0,0,0,0,0,"808",0,0,0,0,0,"CHIP",0,0,0,0
 t_nums:  .byte "1     5     9     13",0
 t_hdrum: .byte "A:STEP X:ACCENT SEL+LR:KIT",0
 t_hmel:  .byte "B:NOTE Y:INST",0
 t_hempty: .byte "A:NOTE X:OFF SEL+LR:KIT",0
-t_hold:  .byte "HOLD TO RELOAD THE DEMO",0
-t_done:  .byte "DEMO LOADED",0
+t_htrk:  .byte "B+PAD:EDIT A:PUT X:OFF",0
+t_hins:  .byte "LR:INSTRUMENT  A:LISTEN",0
+t_hmix:  .byte "A:MUTE Y:SOLO X:ECHO LR:PAN",0
+t_hsong: .byte "B+PAD:PATTERN A:INS X:DEL",0
+t_hdemo: .byte "A:SELECT  START:PLAY",0
+helps:   .word t_htrk, t_hins, t_hmix, t_hsong, t_hdemo
+msgs:    .word t_done, t_again, t_copy, t_paste, t_none, t_saved
+t_done:  .byte "SONG LOADED",0
+t_again: .byte "PRESS A AGAIN TO CONFIRM",0
+t_copy:  .byte "PATTERN COPIED",0
+t_paste: .byte "PATTERN PASTED",0
+t_none:  .byte "NOTHING THERE",0
+t_saved: .byte "SONG SAVED",0
+; un tono por grupo: kick y snare, hats, resto de la percusion, melodia
+lane_col: .byte RED,RED,YELLOW,YELLOW,WHITE,WHITE,WHITE,WHITE,BLUE,BLUE,BLUE
+tab_n:   .byte 3,5,3,2,4,2
+tab_in:  .word in_seq, in_trk, in_ins, in_mix, in_song, in_demo
+tab_draw: .word draw_seq, draw_trk, draw_ins, draw_mix, draw_song, draw_demo
 t_notes: .byte "C-C#D-D#E-F-F#G-G#A-A#B-"
 t_fx:    .byte "-ASVRPDNC"
+.include "tabs.s"

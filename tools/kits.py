@@ -16,39 +16,43 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANES = ["kick", "snare", "hatc", "hato", "clap", "tom", "perc", "crash"]
 KITS = ["909", "808", "CHIP"]
 
-# sample: (frecuencia Hz, segundos, volumen 0-127, paneo 0-16 con 8 al centro, eco)
+# sample: (frecuencia Hz, segundos, volumen 0-127). El paneo y el eco son del mixer
 SPEC = {
-    "909": dict(kick=(16000, .30, 127, 8, 0), snare=(20000, .19, 96, 8, 0), hatc=(32000, .055, 62, 10, 0), hato=(24000, .20, 62, 10, 0),
-                clap=(20000, .15, 92, 7, 1), tom=(11025, .28, 104, 5, 0), perc=(22050, .035, 78, 4, 1), crash=(16000, .62, 66, 9, 1)),
-    "808": dict(kick=(8000, .50, 127, 8, 0), snare=(20000, .11, 96, 8, 0), hatc=(32000, .055, 60, 10, 0), hato=(22050, .30, 56, 10, 0),
-                clap=(20000, .15, 92, 7, 1), tom=(8000, .20, 108, 5, 0), perc=(12000, .24, 60, 4, 1), crash=(16000, .55, 66, 9, 1)),
-    "CHIP": dict(kick=(8000, .16, 79, 8, 0), snare=(12000, .16, 52, 8, 0), hatc=(32000, .04, 37, 10, 0), hato=(12000, .19, 35, 10, 0),
-                 clap=(12000, .13, 48, 7, 1), tom=(8000, .17, 67, 5, 0), perc=(16000, .06, 43, 4, 1), crash=(11025, .26, 37, 9, 1)),
+    "909": dict(kick=(16000, .30, 127), snare=(20000, .19, 96), hatc=(32000, .055, 62), hato=(24000, .20, 62),
+                clap=(20000, .15, 92), tom=(11025, .28, 104), perc=(22050, .035, 78), crash=(16000, .62, 66)),
+    "808": dict(kick=(8000, .50, 116), snare=(20000, .11, 96), hatc=(32000, .055, 60), hato=(22050, .30, 56),
+                clap=(20000, .15, 92), tom=(8000, .20, 108), perc=(12000, .24, 60), crash=(16000, .55, 66)),
+    "CHIP": dict(kick=(8000, .16, 79), snare=(12000, .16, 52), hatc=(32000, .04, 37), hato=(12000, .19, 35),
+                 clap=(12000, .13, 48), tom=(8000, .17, 67), perc=(16000, .06, 43), crash=(11025, .26, 37)),
 }
 
 # instrumentos: familia, brillo inicial, brillo final, cuadros de 8 ms por nivel (0 = fijo), ataque 0-15, caida 0-7,
-#               sostenido 0-7, liberacion 0-31, volumen 0-127, paneo 0-16, eco, vibrato
+#               sostenido 0-7, apagado 0-31 (0 = se mantiene), volumen 0-124 de 4 en 4, vibrato 0-15
 SAW, SQR, PUL, TRI = range(4)
-PC_INST = [
-    (SAW, 4, 1, 4, 15, 5, 4, 14, 112, 8, 0, 0),      # 0 bajo
-    (SQR, 5, 1, 3, 15, 5, 3, 17, 68, 6, 1, 0),       # 1 riff acido
-    (SAW, 6, 2, 2, 15, 3, 1, 20, 74, 11, 1, 0),      # 2 stab
-    (SQR, 3, 2, 6, 15, 3, 1, 21, 72, 12, 1, 0),      # 3 pluck
-    (SAW, 1, 4, 9, 9, 5, 6, 9, 74, 5, 1, 2),         # 4 pad
-    (SQR, 6, 3, 5, 15, 4, 4, 15, 78, 9, 1, 2),       # 5 lead
-    (TRI, 7, 7, 0, 15, 4, 5, 13, 100, 8, 1, 0),      # 6 seno
-    (SAW, 7, 0, 1, 15, 2, 0, 24, 80, 8, 1, 0),       # 7 golpe
+PATCH = dict(
+    BASS=(SAW, 4, 1, 4, 15, 5, 4, 14, 112, 0), ROUND=(SQR, 2, 0, 5, 15, 4, 5, 14, 116, 0), SUB=(TRI, 7, 7, 0, 15, 2, 6, 10, 124, 0),
+    REESE=(SAW, 3, 1, 9, 14, 3, 6, 9, 112, 3), ACID=(SQR, 5, 1, 3, 15, 5, 3, 17, 68, 0), ACIDSAW=(SAW, 6, 1, 3, 15, 5, 3, 17, 80, 0),
+    STAB=(SAW, 6, 2, 2, 15, 3, 1, 20, 76, 0), PLUCK=(SQR, 3, 2, 6, 15, 3, 1, 21, 72, 0), SOFT=(SQR, 2, 1, 5, 15, 3, 1, 21, 60, 0),
+    PAD=(SAW, 1, 4, 9, 9, 5, 6, 9, 76, 2), SWELL=(SAW, 2, 3, 15, 8, 3, 6, 8, 64, 2), LEAD=(SQR, 6, 3, 5, 15, 4, 4, 15, 76, 2),
+    SYNC=(SAW, 7, 4, 4, 15, 3, 5, 14, 72, 2), SINE=(TRI, 7, 7, 0, 15, 4, 5, 13, 100, 0), BELL=(TRI, 0, 0, 0, 15, 2, 2, 19, 100, 0),
+    ORGAN=(SQR, 3, 3, 0, 14, 2, 6, 9, 68, 3), KEYS=(SAW, 4, 2, 4, 15, 3, 2, 19, 76, 0), HIT=(SAW, 7, 0, 1, 15, 2, 0, 24, 80, 0),
+)
+CHIP_INST = [                                                 # banco CHIP de Techno
+    (TRI, 0, 0, 0, 15, 7, 7, 0, 64, 0),
+    (PUL, 1, 1, 0, 15, 4, 3, 17, 60, 0),
+    (PUL, 2, 2, 0, 15, 4, 1, 19, 60, 0),
+    (PUL, 0, 0, 0, 15, 3, 1, 21, 60, 0),
+    (PUL, 0, 0, 0, 11, 6, 5, 11, 52, 2),
+    (PUL, 3, 3, 0, 15, 5, 4, 15, 60, 2),
+    (PUL, 2, 2, 0, 9, 6, 5, 12, 48, 3),
+    (PUL, 0, 0, 0, 15, 1, 0, 26, 64, 0),
 ]
-CHIP_INST = [
-    (TRI, 0, 0, 0, 15, 7, 7, 0, 64, 8, 0, 0),
-    (PUL, 1, 1, 0, 15, 4, 3, 17, 62, 6, 1, 0),
-    (PUL, 2, 2, 0, 15, 4, 1, 19, 58, 11, 1, 0),
-    (PUL, 0, 0, 0, 15, 3, 1, 21, 60, 12, 1, 0),
-    (PUL, 0, 0, 0, 11, 6, 5, 11, 54, 5, 1, 2),
-    (PUL, 3, 3, 0, 15, 5, 4, 15, 58, 9, 1, 2),
-    (PUL, 2, 2, 0, 9, 6, 5, 12, 50, 8, 1, 3),
-    (PUL, 0, 0, 0, 15, 1, 0, 26, 64, 8, 1, 0),
-]
+
+
+def inst_bytes(p):
+    """8 bytes en la cancion: la CPU convierte la familia en numero de sample al mandarlos."""
+    fam, b0, b1, rate, at, de, su, re, vol, vib = p
+    return [fam, b0 | b1 << 4, rate, 0x80 | de << 4 | at, su << 5 | re, vol, 0, vib << 4]
 
 
 # ------------------------------------------------------------------ samples
@@ -153,7 +157,7 @@ def cached(x, loop):
 
 
 def build(base):
-    """Devuelve (samples en BRR, directorio, tabla de kits, tabla de instrumentos). Direcciones desde 'base'."""
+    """Devuelve (samples en BRR, directorio, tabla de kits). Direcciones desde 'base'."""
     blob, dirs, seen, sizes = bytearray(), [], {}, {}
 
     def add(x, loop):
@@ -173,14 +177,10 @@ def build(base):
     for k in KITS:
         a = len(blob)
         for l in LANES:
-            fs, _, vol, pan, echo = SPEC[k][l]
+            fs, _, vol = SPEC[k][l]
             p = round(fs * 4096 / 32000)
-            kits += [add(drum(k, l), False), p & 255, p >> 8, vol, pan, echo, 0, 0]
+            kits += [add(drum(k, l), False), p & 255, p >> 8, vol, 0, 0, 0, 0]
         sizes[k] = len(blob) - a
-    inst = []
-    for bank in (PC_INST, PC_INST, CHIP_INST):
-        for fam, b0, b1, rate, at, de, su, re, vol, pan, echo, vib in bank:
-            inst += [fam * 24, b0 | b1 << 4, rate, 0x80 | de << 4 | at, su << 5 | re, vol, pan, echo | vib << 4]
     d = b"".join(bytes([a & 255, a >> 8] * 2) for a in dirs)
     print("memoria de audio:", ", ".join(f"{k} {v}" for k, v in sizes.items()), f"= {len(blob)} bytes")
-    return bytes(blob), d, kits, inst
+    return bytes(blob), d, kits

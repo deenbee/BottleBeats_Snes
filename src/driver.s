@@ -6,13 +6,20 @@
 ;  el paso siguiente; cuando el SPC lo toca, avisa subiendo un contador.
 ;
 ;  Puertos de la CPU: 0 = numero de orden, 1 = comando, 2 y 3 = datos.
-;  Respuesta: 0 = ultimo orden atendido, 1 = pasos tocados, 3 = $5A listo.
+;  Respuesta: 0 = ultimo orden atendido, 1 = pasos tocados, 2 = nivel de una pista
+;  (pista x 16 + 0-15, rota cada 2 ms), 3 = $5A listo.
 ;
 ;  Voces: 0 bajo, 1 synth 1, 2 synth 2, 3 kick, 5 hats (se cortan entre si),
 ;         4, 6 y 7 el resto de la bateria, la que este libre.
 ; ============================================================
 ESA = $D0                  ; eco: 96 ms, 12 KB hasta $FFFF
 EDL = 6
+PARM = $0100               ; valores de la cancion, los manda la CPU con el comando $19:
+                           ; 0-127 instrumentos (2 bancos x 8 x 8 bytes)
+P_VOL = PARM+128           ; 11 pistas: volumen 0-15
+P_PAN = PARM+139           ; paneo 0-16
+P_ECH = PARM+150           ; con eco
+P_EV  = PARM+161           ; eco: volumen 0-15, repeticion 0-15, tiempo 1-6
 
 .ram
 seq:     .res 1
@@ -30,7 +37,7 @@ kon:     .res 1
 kof:     .res 1
 eon:     .res 1
 kitofs:  .res 1            ; kit x 64
-instofs: .res 1            ; kit x 64
+instofs: .res 1            ; banco de instrumentos: 0 PC, 64 CHIP
 dm:      .res 1
 da:      .res 1
 acf:     .res 1
@@ -73,6 +80,13 @@ zone:    .res 3
 vibd:    .res 3
 fxc:     .res 3
 gate:    .res 3
+; --- mezcla de las 8 voces ---
+vv:      .res 1
+vuv:     .res 1
+vvol:    .res 8            ; volumen propio del sonido
+vfin:    .res 8            ; con el volumen de la pista
+vtrk:    .res 8            ; pista que la usa
+vhit:    .res 8            ; golpe recien tocado, para que el medidor no se lo pierda
 
 pkt = $E0                  ; paso siguiente (14 bytes)
 
@@ -159,7 +173,7 @@ main:
 
 dspinit:
   .byte $6c,$20, $5c,$ff, $4c,0, $2d,0, $3d,0, $4d,0, $5d,>DIR, $6d,ESA, $7d,EDL
-  .byte $0c,$54, $1c,$54, $2c,$1e, $3c,$1e, $0d,$38
+  .byte $0c,$4e, $1c,$4e, $2c,$1e, $3c,$1e, $0d,$38
   .byte $0f,$0c, $1f,$21, $2f,$2b, $3f,$2b, $4f,$13, $5f,$fe, $6f,$f3, $7f,$f9
   .byte $ff
 
@@ -185,7 +199,7 @@ command:
   mov x,a
   jmp [!ctab+x]
 ctab:
-  .word c_commit, c_play, c_stop, c_drum, c_note, c_note, c_note, c_hold, c_kit, c_echo
+  .word c_commit, c_play, c_stop, c_drum, c_note, c_note, c_note, c_hold, c_kit, c_par
 c_commit:
   mov nextv,#1
   ret
@@ -233,21 +247,90 @@ c_kit:
   asl a
   asl a
   mov kitofs,a
+  cmp a,#128
+  beq @chip
+  mov a,#0
+@chip:
+  lsr a
   mov instofs,a
   ret
-c_echo:                    ; volumen y realimentacion
+c_par:                     ; valor c2 en la posicion c1
+  mov x,c1
+  mov a,c2
+  mov !PARM+x,a
+  mov a,x
+  bpl @x
+  cmp a,#161
+  bcs @echo
+  and a,#127               ; pista: se aplica ya a las voces que la tocan
+@t:
+  cmp a,#11
+  bcc @m
+  sbc a,#11
+  bra @t
+@m:
+  mov t1,a
+  mov x,#7
+@v:
+  mov a,vtrk+x
+  cmp a,t1
+  bne @n
+  call !vmix
+@n:
+  dec x
+  bpl @v
+@x:
+  ret
+@echo:
+  mov a,!P_EV
+  mov y,#5
+  mul ya
   mov $f2,#$2c
-  mov $f3,c1
+  mov $f3,a
   mov $f2,#$3c
-  mov $f3,c1
+  mov $f3,a
+  mov a,!P_EV+1
+  mov y,#6
+  mul ya
   mov $f2,#$0d
-  mov $f3,c2
+  mov $f3,a
+  mov a,!P_EV+2
+  mov $f2,#$7d
+  mov $f3,a
   ret
 
 ; ------------------------------------------------------------
 ;  Cada 2 ms
 tick:
   inc tk
+  inc vuv                  ; nivel de una voz: |salida| x volumen
+  mov a,vuv
+  and a,#7
+  mov x,a
+  xcn a
+  or a,#9
+  mov $f2,a
+  mov a,$f3
+  bpl @pos
+  eor a,#$ff
+  inc a
+@pos:
+  mov y,a
+  mov a,vfin+x
+  mul ya
+  mov a,y
+  cmp a,vhit+x
+  bcs @loud
+  mov y,vhit+x
+@loud:
+  mov a,#0
+  mov vhit+x,a
+  mov a,!vutab+y
+  mov t0,a
+  mov a,vtrk+x
+  xcn a
+  or a,t0
+  mov $f6,a
   mov a,playing
   beq @voices
   clrc
@@ -353,12 +436,18 @@ drum:
   and a,free
   bne @use
   dbnz y,@s
+  mov y,#3                 ; todas ocupadas: cortar una, pero no la que acaba de entrar en este paso
+@s2:
   call !nextrr
+  and a,kon
+  beq @use
+  dbnz y,@s2
 @use:
   mov x,rr
   mov a,!avoice+x
   mov y,a
 @got:
+  mov vv,y
   mov a,y
   mov x,a
   mov a,!bits+x
@@ -384,10 +473,6 @@ drum:
   inc $f2
   mov a,!KITS+2+x
   mov $f3,a
-  mov a,!KITS+4+x
-  mov pn,a
-  mov a,!KITS+5+x
-  call !setecho
   mov a,!KITS+3+x
   mov y,#127
   cmp acf,#0
@@ -397,9 +482,15 @@ drum:
   mul ya                   ; volumen x acento x 2 / 256
   mov a,y
   asl a
-; volumen A (0-127) con paneo pn en la voz vreg, y dispararla
-strike:
-  call !setvol
+  mov x,vv
+  mov vvol+x,a
+  mov a,ln
+  mov vtrk+x,a
+  call !vmix
+  mov a,vfin+x
+  lsr a
+  lsr a
+  mov vhit+x,a
   or kon,vmask
   ret
 
@@ -429,7 +520,29 @@ setecho:                   ; A = 0 seco, otro = con eco
   mov $f3,eon
   ret
 
-setvol:
+; volumen, paneo y eco de la voz X segun su pista (conserva X)
+vmix:
+  mov vv,x
+  mov a,!bits+x
+  mov vmask,a
+  mov a,x
+  xcn a
+  mov vreg,a
+  mov a,vtrk+x
+  mov x,a
+  mov a,!P_PAN+x
+  mov pn,a
+  mov a,!P_ECH+x
+  call !setecho
+  mov a,!P_VOL+x
+  mov y,#17
+  mul ya
+  mov x,vv
+  mov y,a
+  mov a,vvol+x
+  mul ya
+  mov a,y
+  mov vfin+x,a
   mov vl,a
   mov x,pn
   mov a,!panl+x
@@ -442,6 +555,7 @@ setvol:
   mul ya
   inc $f2
   mov $f3,y
+  mov x,vv
   ret
 
 ; ------------------------------------------------------------
@@ -534,12 +648,12 @@ trig:
   clrc
   adc a,instofs
   mov y,a
-  mov a,!INST+y
+  mov a,!PARM+y
   mov t0+1,a
   clrc
   adc a,t0
   mov srcb+x,a
-  mov a,!INST+1+y
+  mov a,!PARM+1+y
   mov t1,a
   xcn a
   and a,#15
@@ -547,10 +661,10 @@ trig:
   mov a,t1
   and a,#15
   mov lev+x,a
-  mov a,!INST+2+y
+  mov a,!PARM+2+y
   mov frate+x,a
   mov fcnt+x,a
-  mov a,!INST+7+y
+  mov a,!PARM+7+y
   xcn a
   and a,#15
   mov vibd+x,a
@@ -579,18 +693,24 @@ trig:
   adc a,lev+x
   mov $f3,a
   inc $f2
-  mov a,!INST+3+y
+  mov a,!PARM+3+y
   mov $f3,a
   inc $f2
-  mov a,!INST+4+y
+  mov a,!PARM+4+y
   mov $f3,a
-  mov a,!INST+6+y
-  mov pn,a
-  mov a,!INST+7+y
-  call !setecho
-  mov a,!INST+5+y
-  call !strike
   mov x,vx
+  mov a,!PARM+5+y
+  mov vvol+x,a
+  mov a,x
+  clrc
+  adc a,#8
+  mov vtrk+x,a
+  call !vmix
+  mov a,vfin+x
+  lsr a
+  lsr a
+  mov vhit+x,a
+  or kon,vmask
   jmp !pitch
 
 ; ------------------------------------------------------------
@@ -849,3 +969,4 @@ avoice: .byte 4,6,7
 panl:   .byte 255,255,250,243,235,225,213,199,181,162,141,118,95,72,48,24,0
 panr:   .byte 0,24,48,72,95,118,141,162,181,199,213,225,235,243,250,255,255
 sine:   .byte 0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25
+vutab:  .byte 0,1,4,5,6,7,8,9,9,9,10,10,10,11,11,11,12,12,12,12,12,12,13,13,13,13,13,13,14,14,14,14,14,14,14,14,14,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,15
