@@ -1,0 +1,4 @@
+Mesen.exe
+build/*
+!build/bottlebeats.sfc
+__pycache__/

@@ -1,0 +1,851 @@
+; ============================================================
+;  Motor de audio de Bottle Beats SNES (corre en el SPC700)
+;
+;  El SPC lleva el reloj de la cancion con su propio temporizador (2 ms), asi el
+;  tempo no depende de la consola ni de la pantalla. La CPU le manda por adelantado
+;  el paso siguiente; cuando el SPC lo toca, avisa subiendo un contador.
+;
+;  Puertos de la CPU: 0 = numero de orden, 1 = comando, 2 y 3 = datos.
+;  Respuesta: 0 = ultimo orden atendido, 1 = pasos tocados, 3 = $5A listo.
+;
+;  Voces: 0 bajo, 1 synth 1, 2 synth 2, 3 kick, 5 hats (se cortan entre si),
+;         4, 6 y 7 el resto de la bateria, la que este libre.
+; ============================================================
+ESA = $D0                  ; eco: 96 ms, 12 KB hasta $FFFF
+EDL = 6
+
+.ram
+seq:     .res 1
+c0:      .res 1
+c1:      .res 1
+c2:      .res 1
+ticks:   .res 1
+tk:      .res 1
+playing: .res 1
+nextv:   .res 1
+cnt:     .res 1
+acc:     .res 2            ; tiempo acumulado, en 1/64 de 2 ms
+len:     .res 2            ; largo del paso actual
+kon:     .res 1
+kof:     .res 1
+eon:     .res 1
+kitofs:  .res 1            ; kit x 64
+instofs: .res 1            ; kit x 64
+dm:      .res 1
+da:      .res 1
+acf:     .res 1
+ln:      .res 1
+ki:      .res 1
+free:    .res 1
+rr:      .res 1
+vreg:    .res 1            ; voz x 16
+vmask:   .res 1
+vl:      .res 1
+pn:      .res 1
+n0:      .res 1
+i0:      .res 1
+p0:      .res 1
+nn:      .res 1
+fx0:     .res 1
+vx:      .res 1
+t0:      .res 2
+t1:      .res 2
+ptr:     .res 2
+pl:      .res 1
+ph:      .res 1
+; --- voces melodicas ---
+act:     .res 3
+posl:    .res 3            ; nota en semitonos, con fraccion
+posh:    .res 3
+tgt:     .res 3
+sldl:    .res 3            ; velocidad del deslizamiento
+sldh:    .res 3
+vfx:     .res 3
+vpar:    .res 3
+phase:   .res 3
+arpc:    .res 3
+lev:     .res 3            ; brillo actual y final
+levend:  .res 3
+frate:   .res 3
+fcnt:    .res 3
+srcb:    .res 3
+zone:    .res 3
+vibd:    .res 3
+fxc:     .res 3
+gate:    .res 3
+
+pkt = $E0                  ; paso siguiente (14 bytes)
+
+.code
+start:
+  clrp
+  mov x,#$FF               ; pila en $0100-$01FF
+  mov sp,x
+  mov a,#0
+  mov x,#0
+@z:
+  mov (x)+,a
+  cmp x,#$F0
+  bne @z
+  mov $f1,#$30             ; puertos en cero, temporizadores e IPL apagados
+  mov $f4,#0
+  mov $f5,#0
+  mov $f6,#0
+  mov $f7,#0
+  mov x,#0
+@d:
+  mov a,!dspinit+x
+  bmi @dd
+  mov $f2,a
+  inc x
+  mov a,!dspinit+x
+  mov $f3,a
+  inc x
+  bra @d
+@dd:
+  mov x,#0                 ; todas las voces calladas
+@v:
+  mov a,x
+  xcn a
+  mov y,#8
+@v1:
+  mov $f2,a
+  mov $f3,#0
+  inc a
+  dbnz y,@v1
+  inc x
+  cmp x,#8
+  bne @v
+  ; memoria del eco en cero
+  mov ptr,#0
+  mov ptr+1,#ESA
+  mov y,#0
+  mov a,#0
+@e:
+  mov [ptr]+y,a
+  inc y
+  bne @e
+  inc ptr+1
+  bne @e
+  mov $fa,#16              ; temporizador 0: 8000 / 16 = cada 2 ms
+  mov $f1,#1
+  mov x,#130               ; el retardo nuevo tarda hasta 240 ms en tomar efecto
+@w:
+  mov a,$fd
+  beq @w
+  dec x
+  bne @w
+  mov $f2,#$6c             ; FLG: sin mute, eco habilitado
+  mov $f3,#0
+  mov $f7,#$5a
+
+main:
+  mov a,$f4
+  cmp a,$f4
+  bne main
+  cmp a,seq
+  beq @nc
+  mov seq,a
+  call !command
+  mov $f4,seq
+@nc:
+  mov a,$fd
+  beq main
+  mov ticks,a
+@t:
+  call !tick
+  dbnz ticks,@t
+  bra main
+
+dspinit:
+  .byte $6c,$20, $5c,$ff, $4c,0, $2d,0, $3d,0, $4d,0, $5d,>DIR, $6d,ESA, $7d,EDL
+  .byte $0c,$54, $1c,$54, $2c,$1e, $3c,$1e, $0d,$38
+  .byte $0f,$0c, $1f,$21, $2f,$2b, $3f,$2b, $4f,$13, $5f,$fe, $6f,$f3, $7f,$f9
+  .byte $ff
+
+; ------------------------------------------------------------
+command:
+  mov c0,$f5
+  mov c1,$f6
+  mov c2,$f7
+  mov a,c0
+  cmp a,#$10
+  bcs @hi
+  asl a                    ; 0-6: dos bytes del paso siguiente
+  mov x,a
+  mov a,c1
+  mov pkt+x,a
+  mov a,c2
+  mov pkt+1+x,a
+  ret
+@hi:
+  setc
+  sbc a,#$10
+  asl a
+  mov x,a
+  jmp [!ctab+x]
+ctab:
+  .word c_commit, c_play, c_stop, c_drum, c_note, c_note, c_note, c_hold, c_kit, c_echo
+c_commit:
+  mov nextv,#1
+  ret
+c_hold:                    ; se va a reescribir el paso siguiente
+  mov nextv,#0
+  ret
+c_play:
+  mov a,#0
+  mov acc,a
+  mov acc+1,a
+  mov len,a
+  mov len+1,a
+  mov playing,#1
+  ret
+c_stop:
+  mov playing,#0
+  mov nextv,#0
+  mov kof,#$07
+  mov x,#2
+  mov a,#0
+@s:
+  mov act+x,a
+  dec x
+  bpl @s
+  ret
+c_drum:                    ; prueba de bateria: filas y acentos
+  mov dm,c1
+  mov da,c2
+  jmp !drums
+c_note:                    ; prueba de nota en la voz comando - $14
+  mov n0,c1
+  mov i0,c2
+  mov p0,#0
+  mov a,c0
+  setc
+  sbc a,#$14
+  mov x,a
+  call !trig
+  mov a,#40                ; 320 ms
+  mov gate+x,a
+  ret
+c_kit:
+  mov a,c1
+  xcn a
+  asl a
+  asl a
+  mov kitofs,a
+  mov instofs,a
+  ret
+c_echo:                    ; volumen y realimentacion
+  mov $f2,#$2c
+  mov $f3,c1
+  mov $f2,#$3c
+  mov $f3,c1
+  mov $f2,#$0d
+  mov $f3,c2
+  ret
+
+; ------------------------------------------------------------
+;  Cada 2 ms
+tick:
+  inc tk
+  mov a,playing
+  beq @voices
+  clrc
+  adc acc,#64
+  adc acc+1,#0
+  movw ya,acc
+  cmpw ya,len
+  bcc @voices
+  mov a,nextv              ; si el paso no llego, espera sin perder tiempo
+  beq @voices
+  movw ya,acc
+  subw ya,len
+  movw acc,ya
+  mov nextv,#0
+  mov len,pkt+11
+  mov len+1,pkt+12
+  mov dm,pkt
+  mov da,pkt+1
+  call !drums
+  mov x,#0
+  mov n0,pkt+2
+  mov i0,pkt+3
+  mov p0,pkt+4
+  call !trig
+  mov x,#1
+  mov n0,pkt+5
+  mov i0,pkt+6
+  mov p0,pkt+7
+  call !trig
+  mov x,#2
+  mov n0,pkt+8
+  mov i0,pkt+9
+  mov p0,pkt+10
+  call !trig
+  inc cnt
+  mov $f5,cnt
+@voices:
+  mov a,tk                 ; cada voz melodica se actualiza cada 8 ms
+  and a,#3
+  cmp a,#3
+  beq @flush
+  mov x,a
+  call !voice
+@flush:
+  mov a,kon
+  or a,kof
+  beq @x
+  mov a,kon
+  eor a,#$ff
+  and a,kof
+  mov $f2,#$5c
+  mov $f3,a
+  mov $f2,#$4c
+  mov $f3,kon
+  mov kon,#0
+  mov kof,#0
+@x:
+  ret
+
+; ------------------------------------------------------------
+;  Bateria: dm = filas, da = acentos
+drums:
+  mov x,#0
+@l:
+  mov acf,#0
+  lsr da
+  rol acf
+  lsr dm
+  bcc @n
+  mov ln,x
+  call !drum
+  mov x,ln
+@n:
+  inc x
+  cmp x,#8
+  bne @l
+  ret
+
+drum:
+  mov a,x                  ; entrada del kit: kit x 64 + fila x 8
+  asl a
+  asl a
+  asl a
+  clrc
+  adc a,kitofs
+  mov ki,a
+  mov y,#3                 ; kick
+  cmp x,#0
+  beq @got
+  mov y,#5                 ; hats
+  cmp x,#2
+  beq @got
+  cmp x,#3
+  beq @got
+  mov $f2,#$7c             ; voces cuyo sample ya termino, y sin disparo pendiente
+  mov a,kon
+  eor a,#$ff
+  and a,$f3
+  mov free,a
+  mov y,#3
+@s:
+  call !nextrr
+  and a,free
+  bne @use
+  dbnz y,@s
+  call !nextrr
+@use:
+  mov x,rr
+  mov a,!avoice+x
+  mov y,a
+@got:
+  mov a,y
+  mov x,a
+  mov a,!bits+x
+  mov vmask,a
+  mov a,y
+  xcn a
+  mov vreg,a
+  mov x,ki
+  or a,#4                  ; sample
+  mov $f2,a
+  mov a,!KITS+x
+  mov $f3,a
+  inc $f2                  ; sin ADSR
+  mov $f3,#0
+  inc $f2
+  inc $f2                  ; GAIN fijo
+  mov $f3,#$7f
+  mov a,vreg
+  or a,#2
+  mov $f2,a
+  mov a,!KITS+1+x
+  mov $f3,a
+  inc $f2
+  mov a,!KITS+2+x
+  mov $f3,a
+  mov a,!KITS+4+x
+  mov pn,a
+  mov a,!KITS+5+x
+  call !setecho
+  mov a,!KITS+3+x
+  mov y,#127
+  cmp acf,#0
+  bne @acc
+  mov y,#88
+@acc:
+  mul ya                   ; volumen x acento x 2 / 256
+  mov a,y
+  asl a
+; volumen A (0-127) con paneo pn en la voz vreg, y dispararla
+strike:
+  call !setvol
+  or kon,vmask
+  ret
+
+nextrr:                    ; siguiente voz libre: A = su bit
+  mov x,rr
+  inc x
+  cmp x,#3
+  bne @o
+  mov x,#0
+@o:
+  mov rr,x
+  mov a,!amask+x
+  ret
+
+setecho:                   ; A = 0 seco, otro = con eco
+  and a,#1
+  beq @dry
+  or eon,vmask
+  bra @w
+@dry:
+  mov a,vmask
+  eor a,#$ff
+  and a,eon
+  mov eon,a
+@w:
+  mov $f2,#$4d
+  mov $f3,eon
+  ret
+
+setvol:
+  mov vl,a
+  mov x,pn
+  mov a,!panl+x
+  mov y,vl
+  mul ya
+  mov $f2,vreg
+  mov $f3,y
+  mov a,!panr+x
+  mov y,vl
+  mul ya
+  inc $f2
+  mov $f3,y
+  ret
+
+; ------------------------------------------------------------
+;  Dispara la celda n0 / i0 / p0 en la voz melodica X (la conserva)
+trig:
+  mov a,n0
+  bne @on
+  ret
+@on:
+  mov vx,x
+  mov a,!bits+x
+  mov vmask,a
+  mov a,x
+  xcn a
+  mov vreg,a
+  mov a,n0
+  cmp a,#1
+  bne @note
+  or kof,vmask             ; OFF
+  mov a,#0
+  mov act+x,a
+  ret
+@note:
+  setc
+  sbc a,#2
+  cmp x,#0
+  beq @bass
+  clrc
+  adc a,#12
+@bass:
+  mov nn,a
+  mov a,#0
+  mov gate+x,a
+  mov fxc+x,a
+  mov arpc+x,a
+  mov a,i0
+  xcn a
+  and a,#15
+  mov fx0,a
+  mov vfx+x,a
+  mov a,p0
+  mov vpar+x,a
+  mov a,fx0
+  cmp a,#2                 ; deslizar: cambia el destino, sin atacar de nuevo
+  bne @hit
+  mov a,act+x
+  beq @hit
+  mov a,nn
+  mov tgt+x,a
+  mov a,p0
+  mov y,#4
+  mul ya
+  mov sldl+x,a
+  mov a,y
+  mov sldh+x,a
+  ret
+@hit:
+  mov a,nn
+  mov posh+x,a
+  mov tgt+x,a
+  mov a,#0
+  mov posl+x,a
+  mov sldl+x,a
+  mov sldh+x,a
+  mov phase+x,a
+  inc a
+  mov act+x,a
+  ; zona de la onda segun la nota
+  mov y,#0
+  mov a,nn
+  cmp a,#23
+  bcc @z
+  inc y
+  cmp a,#47
+  bcc @z
+  inc y
+@z:
+  mov a,y
+  mov zone+x,a
+  asl a
+  asl a
+  asl a
+  mov t0,a
+  ; instrumento
+  mov a,i0
+  and a,#7
+  asl a
+  asl a
+  asl a
+  clrc
+  adc a,instofs
+  mov y,a
+  mov a,!INST+y
+  mov t0+1,a
+  clrc
+  adc a,t0
+  mov srcb+x,a
+  mov a,!INST+1+y
+  mov t1,a
+  xcn a
+  and a,#15
+  mov levend+x,a
+  mov a,t1
+  and a,#15
+  mov lev+x,a
+  mov a,!INST+2+y
+  mov frate+x,a
+  mov fcnt+x,a
+  mov a,!INST+7+y
+  xcn a
+  and a,#15
+  mov vibd+x,a
+  mov a,fx0                ; timbre del paso
+  cmp a,#6
+  bne @nd
+  mov a,t0+1
+  cmp a,#48                ; las familias con filtro tienen 8 brillos
+  mov a,p0
+  bcs @duty
+  asl a
+  inc a
+@duty:
+  and a,#7
+  mov lev+x,a
+  mov a,frate+x
+  bne @nd
+  mov a,lev+x
+  mov levend+x,a
+@nd:
+  mov a,vreg
+  or a,#4
+  mov $f2,a
+  mov a,srcb+x
+  clrc
+  adc a,lev+x
+  mov $f3,a
+  inc $f2
+  mov a,!INST+3+y
+  mov $f3,a
+  inc $f2
+  mov a,!INST+4+y
+  mov $f3,a
+  mov a,!INST+6+y
+  mov pn,a
+  mov a,!INST+7+y
+  call !setecho
+  mov a,!INST+5+y
+  call !strike
+  mov x,vx
+  jmp !pitch
+
+; ------------------------------------------------------------
+;  Voz melodica X, cada 8 ms
+voice:
+  mov a,act+x
+  bne @on
+  ret
+@on:
+  mov vx,x
+  mov a,!bits+x
+  mov vmask,a
+  mov a,x
+  xcn a
+  mov vreg,a
+  mov a,gate+x             ; fin de una prueba
+  beq @ng
+  dec gate+x
+  bne @ng
+@off:
+  or kof,vmask
+  mov a,#0
+  mov act+x,a
+  ret
+@ng:
+  ; --- brillo: un nivel mas cerca del final
+  mov a,frate+x
+  beq @nf
+  dec fcnt+x
+  bne @nf
+  mov fcnt+x,a
+  mov a,lev+x
+  cmp a,levend+x
+  beq @nf
+  bcs @dn
+  inc lev+x
+  bra @wr
+@dn:
+  dec lev+x
+@wr:
+  mov a,vreg
+  or a,#4
+  mov $f2,a
+  mov a,srcb+x
+  clrc
+  adc a,lev+x
+  mov $f3,a
+@nf:
+  ; --- cortar y repetir
+  mov a,vfx+x
+  cmp a,#8
+  beq @cut
+  cmp a,#4
+  bne @slide
+@cut:
+  mov a,vpar+x
+  beq @slide
+  asl a                    ; unidades de 16 ms, como un cuadro de la NES
+  mov t0,a
+  inc fxc+x
+  mov a,fxc+x
+  cmp a,t0
+  bcc @slide
+  mov a,#0
+  mov fxc+x,a
+  mov a,vfx+x
+  cmp a,#8
+  beq @off
+  or kon,vmask
+@slide:
+  mov a,sldl+x
+  or a,sldh+x
+  beq @pit
+  mov a,posh+x
+  cmp a,tgt+x
+  bcs @down
+  mov a,posl+x
+  clrc
+  adc a,sldl+x
+  mov posl+x,a
+  mov a,posh+x
+  adc a,sldh+x
+  mov posh+x,a
+  cmp a,tgt+x
+  bcc @pit
+  bra @there
+@down:
+  mov a,posl+x
+  setc
+  sbc a,sldl+x
+  mov posl+x,a
+  mov a,posh+x
+  sbc a,sldh+x
+  mov posh+x,a
+  bmi @there
+  cmp a,tgt+x
+  bcs @pit
+@there:
+  mov a,tgt+x
+  mov posh+x,a
+  mov a,#0
+  mov posl+x,a
+  mov sldl+x,a
+  mov sldh+x,a
+@pit:
+; ------------------------------------------------------------
+;  Escribe el tono de la voz X: nota + arpegio + vibrato
+pitch:
+  mov a,posl+x
+  mov pl,a
+  mov a,posh+x
+  mov ph,a
+  mov a,vfx+x
+  cmp a,#1
+  bne @narp
+  mov a,arpc+x             ; 0,1 nota  2,3 X  4,5 Y
+  mov y,a
+  inc a
+  cmp a,#6
+  bne @a6
+  mov a,#0
+@a6:
+  mov arpc+x,a
+  mov a,vpar+x
+  cmp y,#2
+  bcc @narp
+  cmp y,#4
+  bcs @ay
+  xcn a
+@ay:
+  and a,#15
+  clrc
+  adc a,ph
+  mov ph,a
+@narp:
+  mov a,vfx+x
+  cmp a,#3
+  bne @iv
+  mov a,vpar+x
+  and a,#15
+  mov t1,a
+  mov a,vpar+x
+  xcn a
+  and a,#15
+  bra @vib
+@iv:
+  mov a,vibd+x
+  mov t1,a
+  mov a,#3
+@vib:
+  asl a
+  asl a
+  clrc
+  adc a,phase+x
+  mov phase+x,a
+  mov a,t1
+  beq @nv
+  mov a,phase+x
+  xcn a                    ; fase / 8, media onda de 16
+  mov y,a
+  mov a,phase+x
+  lsr a
+  lsr a
+  lsr a
+  and a,#15
+  mov y,a
+  mov a,!sine+y
+  mov y,t1
+  mul ya
+  movw t0,ya
+  lsr t0+1
+  ror t0
+  lsr t0+1
+  ror t0
+  lsr t0+1
+  ror t0
+  mov a,phase+x
+  bmi @vn
+  mov a,pl
+  clrc
+  adc a,t0
+  mov pl,a
+  bcc @nv
+  inc ph
+  bra @nv
+@vn:
+  mov a,pl
+  setc
+  sbc a,t0
+  mov pl,a
+  bcs @nv
+  dec ph
+@nv:
+  mov a,ph
+  bpl @p1
+  mov a,#0
+@p1:
+  cmp a,#94
+  bcc @p2
+  mov a,#94
+@p2:
+  mov x,a
+  ; t1 = diferencia con el semitono siguiente
+  mov a,!PTL+1+x
+  setc
+  sbc a,!PTL+x
+  mov t1,a
+  mov a,!PTH+1+x
+  sbc a,!PTH+x
+  mov y,pl
+  mul ya                   ; parte alta x fraccion
+  movw t0,ya
+  mov a,t1
+  mov y,pl
+  mul ya
+  mov a,y
+  mov y,#0
+  addw ya,t0
+  movw t0,ya
+  mov a,!PTL+x
+  mov t1,a
+  mov a,!PTH+x
+  mov t1+1,a
+  movw ya,t0
+  addw ya,t1
+  movw t0,ya
+  mov x,vx
+  mov a,zone+x
+  beq @up
+  cmp a,#2
+  bne @w
+  lsr t0+1
+  ror t0
+  bra @w
+@up:
+  asl t0
+  rol t0+1
+@w:
+  cmp t0+1,#$40
+  bcc @ok
+  mov t0,#$ff
+  mov t0+1,#$3f
+@ok:
+  mov a,vreg
+  or a,#2
+  mov $f2,a
+  mov $f3,t0
+  inc $f2
+  mov $f3,t0+1
+  ret
+
+; ------------------------------------------------------------
+bits:   .byte 1,2,4,8,16,32,64,128
+amask:  .byte $10,$40,$80
+avoice: .byte 4,6,7
+panl:   .byte 255,255,250,243,235,225,213,199,181,162,141,118,95,72,48,24,0
+panr:   .byte 0,24,48,72,95,118,141,162,181,199,213,225,235,243,250,255,255
+sine:   .byte 0,25,49,71,90,106,117,125,127,125,117,106,90,71,49,25
