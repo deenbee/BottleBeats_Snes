@@ -1,18 +1,17 @@
 <h1 align="center">Bottle Beats SNES</h1>
 
 <p align="center">
-  A step sequencer that runs on the Super Nintendo, with 909, 808 and NES-style chiptune kits.<br>
+  A step sequencer that runs on the Super Nintendo, with 909, 808 and NES-style chiptune kits, and three games that follow your song.<br>
   Based on <a href="https://github.com/deenbee/BottleBeats">Bottle Beats mini</a> (PC) and <a href="https://github.com/deenbee/BottleBeats_Nes">Bottle Beats NES</a>.
 </p>
 
 <p align="center">
   <a href="https://github.com/deenbee/BottleBeats_Snes/raw/main/build/bottlebeats.sfc"><b>⬇ Download the ROM</b></a> ·
+  <a href="https://github.com/deenbee/BottleBeats_Snes/raw/main/build/bottlebeats_fx.sfc">Super FX version</a> ·
   <a href="#español">Español</a>
 </p>
 
 <p align="center"><img src="docs/screenshots/seq.png" alt="SEQ grid playing the Techno demo" width="512"></p>
-
-**Work in progress: stage 2 of 3.** The groovebox is complete. The two games come next.
 
 ## Features
 
@@ -21,11 +20,12 @@
   - **909** and **808**: samples from Bottle Beats mini
   - **CHIP**: noise, triangle and pulse waves in the style of the NES
 - 909 and 808 use saw and square synths with a resonant filter sweep, built from 8 versions of each wave
-- Six tabs: step grid, tracker with 8 effects, instrument editor, mixer with level meters, song editor and demos
+- Seven tabs: step grid, tracker with 8 effects, instrument editor, mixer with level meters, song editor, demos and games
 - Volume, pan, mute, solo and hardware echo for each track
 - 40 to 250 BPM with swing. The sound chip keeps its own time, so the tempo is the same at 50 and 60 Hz
 - The song is saved automatically in battery-backed RAM, with two extra slots to keep songs
 - 8 demo songs
+- Three games driven by the song that is playing
 
 | Demo | BPM | Kit |
 |---|---|---|
@@ -42,6 +42,38 @@
   <img src="docs/screenshots/trk.png" alt="Tracker" width="384"> <img src="docs/screenshots/ins.png" alt="Instrument editor" width="384"><br>
   <img src="docs/screenshots/mix.png" alt="Mixer with level meters" width="384"> <img src="docs/screenshots/song.png" alt="Song editor" width="384">
 </p>
+
+## Games
+
+The GAME tab has three games. Your song keeps playing, and its drums bring the enemies. Best scores are saved.
+
+<p align="center">
+  <img src="docs/screenshots/shooter.png" alt="Bottle Shooter" width="384"> <img src="docs/screenshots/racer.png" alt="Bottle Racer in Mode 7" width="384"><br>
+  <img src="docs/screenshots/arena.png" alt="Bottle Arena on a standard cartridge" width="384"> <img src="docs/screenshots/arena_fx.png" alt="Bottle Arena with Super FX" width="384"><br>
+  <sub>Bottle Arena: standard ROM on the left, Super FX on the right</sub>
+</p>
+
+| Game | What it is | Controls |
+|---|---|---|
+| Bottle Shooter | Bottles fall to your beat. Shoot them before they land | Left / right move, A fire |
+| Bottle Racer | A Mode 7 race on three circuits. Dodge bottles, pass cars and speakers, reach each checkpoint in time | Left / right steer, A gas, B brake |
+| Bottle Arena | A first-person arena. Bottles come out of the speakers with your drums and jump forward on every beat | Up / down walk, left / right turn, L / R sidestep, A fire |
+
+In Bottle Arena, a shot on the beat scores double, the gold bottle is worth 100 and the light blue one gives back 20 health. Every 8 bottles a new wave starts.
+
+Start turns the music on or off, and Select + left / right leaves the game.
+
+### Two ROMs
+
+They are the same program. Only the way Bottle Arena draws its walls changes.
+
+| | `bottlebeats.sfc` | `bottlebeats_fx.sfc` |
+|---|---|---|
+| Walls | 64 columns, blocks of 4 x 2.5 pixels | 112 columns, blocks of 2 x 1 pixels |
+| View | 256 x 160 | 224 x 128 |
+| Images per second (60 Hz) | about 20 | 15 to 20 |
+| Main processor | 3.58 MHz | 2.68 MHz. Bottle Racer can skip a few frames |
+| Cartridge | Any LoROM board of 1 MB | Needs the Super FX chip |
 
 ## Controls
 
@@ -97,33 +129,33 @@
 Open `build/bottlebeats.sfc` in an emulator. It is tested in Mesen 2, as an NTSC and a PAL console.
 It has **not been tested on a real console yet**.
 
-ROM format: LoROM, 256 KB, 32 KB battery-backed RAM.
+ROM format: LoROM, 1 MB, 32 KB battery-backed RAM. The Super FX version uses 64 KB of RAM.
 
 ## Building
 
-Needs Python 3 and numpy. The 65816 and SPC700 assemblers are included.
+Needs Python 3 and numpy. The 65816, SPC700 and Super FX assemblers are included.
 
 ```
 pip install -r requirements.txt
 python tools/build.py
+python tools/build.py fx
 ```
 
 - `src/main.s` and `src/tabs.s`: interface and sequencer (65816). `src/driver.s`: sound engine (SPC700)
+- `src/game.s`, `src/race.s` and `src/arena.s`: the games. `src/fx.s` and `src/arena.gsu`: the Super FX renderer
+- `tools/art.py` and `tools/arena.py`: graphics and maps of the games
 - `tools/songs.py`: songs, as text. `tools/kits.py`: kits, waves and instruments. `tools/gfx.py`: graphics
-- `tools/asm.py`: assemblers. `tools/brr.py`: sample encoder
+- `tools/asm.py` and `tools/gsu.py`: assemblers. `tools/brr.py`: sample encoder
 
-Tests run the ROM inside Mesen. Set `MESEN` to the path of `Mesen.exe`, and `REGION=Pal` to test at 50 Hz.
+Tests run the ROM inside Mesen. Set `MESEN` to the path of `Mesen.exe`, `REGION=Pal` to test at 50 Hz and `ROM=fx` to test the Super FX version.
 
 ```
 python tests/test_ui.py
 python tests/test_audio.py 0
+python tests/test_game.py
 ```
 
-The number picks the demo, 0 to 7. A second number changes the kit: 0 for 909, 1 for 808 and 2 for CHIP.
-
-## Next
-
-- Bottle Shooter, and Bottle Racer in Mode 7
+In `test_audio.py`, the number picks the demo, 0 to 7. A second number changes the kit: 0 for 909, 1 for 808 and 2 for CHIP.
 
 ## License
 
@@ -133,18 +165,41 @@ The number picks the demo, 0 to 7. A second number changes the kit: 0 for 909, 1
 
 ## Español
 
-Secuenciador por pasos para Super Nintendo, con kits 909, 808 y chiptune estilo NES. Basado en Bottle Beats mini y Bottle Beats NES.
-
-**En desarrollo: etapa 2 de 3.** El groovebox está completo. Siguen los dos juegos.
+Secuenciador por pasos para Super Nintendo, con kits 909, 808 y chiptune estilo NES, y tres juegos que siguen tu canción. Basado en Bottle Beats mini y Bottle Beats NES.
 
 - 8 filas de batería, bajo y 2 synths, 16 pasos, 32 patrones y canciones de hasta 128 posiciones
 - Tres kits siempre cargados, así cambiar de kit no corta la música: **909** y **808** (samples de Bottle Beats mini) y **CHIP** (ondas y ruido al estilo de la NES)
 - Con 909 y 808, los synths son de sierra y cuadrada con barrido de filtro, hecho con 8 versiones de cada onda
-- Seis pestañas: grilla, tracker con 8 efectos, editor de instrumentos, mixer con vúmetros, editor de canción y demos
+- Siete pestañas: grilla, tracker con 8 efectos, editor de instrumentos, mixer con vúmetros, editor de canción, demos y juegos
 - Volumen, paneo, mute, solo y eco por hardware en cada pista
 - 40 a 250 BPM con swing. El chip de sonido lleva su propio reloj: el tempo es igual a 50 y 60 Hz
 - La canción se guarda sola en la RAM con batería, y hay dos lugares más para guardar otras
 - 8 canciones demo
+- Tres juegos que siguen la canción que suena
+
+### Juegos
+
+Están en la pestaña GAME. Tu canción sigue sonando y su batería trae a los enemigos. Los récords quedan guardados.
+
+| Juego | De qué se trata | Controles |
+|---|---|---|
+| Bottle Shooter | Las botellas caen a tu ritmo. Hay que romperlas antes de que lleguen abajo | Izquierda / derecha mover, A tirar |
+| Bottle Racer | Carrera en Modo 7 con tres circuitos. Esquiva botellas, pasa autos y parlantes y llega a tiempo a cada control | Izquierda / derecha doblar, A acelerar, B frenar |
+| Bottle Arena | Arena en primera persona. Las botellas salen de los parlantes con tu batería y avanzan de golpe en cada negra | Arriba / abajo caminar, izquierda / derecha girar, L / R paso al costado, A tirar |
+
+En Bottle Arena, un tiro justo en la negra vale doble, la botella dorada da 100 puntos y la celeste devuelve 20 de energía. Cada 8 botellas empieza otra ronda.
+
+Start prende o apaga la música, y Select + izquierda / derecha sale del juego.
+
+**Dos ROM:** son el mismo programa y solo cambia cómo se dibujan las paredes de Bottle Arena.
+
+| | `bottlebeats.sfc` | `bottlebeats_fx.sfc` |
+|---|---|---|
+| Paredes | 64 columnas, bloques de 4 x 2,5 píxeles | 112 columnas, bloques de 2 x 1 píxeles |
+| Vista | 256 x 160 | 224 x 128 |
+| Imágenes por segundo (60 Hz) | unas 20 | 15 a 20 |
+| Procesador principal | 3,58 MHz | 2,68 MHz. Bottle Racer puede saltear algún cuadro |
+| Cartucho | Cualquier placa LoROM de 1 MB | Necesita el chip Super FX |
 
 ### Controles
 
@@ -188,10 +243,6 @@ Secuenciador por pasos para Super Nintendo, con kits 909, 808 y chiptune estilo 
 
 Abre `build/bottlebeats.sfc` en un emulador. Está probado en Mesen 2, como consola NTSC y PAL. **Todavía no se probó en una consola real.**
 
-Para compilar hacen falta Python 3 y numpy: `pip install -r requirements.txt` y `python tools/build.py`. Los ensambladores de 65816 y SPC700 están incluidos.
-
-### Lo que sigue
-
-- Bottle Shooter, y Bottle Racer en Modo 7
+Para compilar hacen falta Python 3 y numpy: `pip install -r requirements.txt` y `python tools/build.py` (con `fx` al final, la versión Super FX). Los ensambladores de 65816, SPC700 y Super FX están incluidos.
 
 Licencia [MIT](LICENSE) · © Danubio Rodriguez

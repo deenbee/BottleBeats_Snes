@@ -138,14 +138,14 @@ def playing():
 def tabs():
     # recorrer y tocar todas las pestanas con la cancion sonando: el tempo no se mueve
     n = Snes(dsp=True).press("T").wait(30).miss(True)
-    for t in range(12):
+    for t in range(14):
         n.press("S+R").wait(12).press("D", "D", "U")
     n.miss(False).wait(20).run()
     k = [c for c, r, v in n.log if r == 0x4C and v & 8]
     d = [(b - a) / 2048000 / (60 / 130) for a, b in zip(k, k[1:])]
     check("kick en cada negra al cambiar de pestana", (len(k) > 20, all(abs(x - round(x)) < .02 for x in d)), (True, True))
     print("   cuadros perdidos cambiando de pestana:", n.missed)
-    assert n.missed <= 14, n.missed
+    assert n.missed <= 16, n.missed
 
 
 def saving():
@@ -153,11 +153,11 @@ def saving():
     forget(name)
     slot = S + 0x2200
     try:
-        n = Snes().press("R", "A", "S+r", "S+L").press(*"DDDDDDDDD").read("fila", "cdemo").press("A").read("antes", slot).press("A").wait(10)
+        n = Snes().press("R", "A", "S+r", "S+L", "S+L").press(*"DDDDDDDDD").read("fila", "cdemo").press("A").read("antes", slot).press("A").wait(10)
         n.read("ram", slot, 0x300).read("song", S, 0x300).press("D", "D", "D", "A", "A").read("vacio", "msgn").press("D", "A", "U", "D", "A").read("aviso", S + 8, 6)
         n.press("A").wait(20).read("tec", S + 8, 6).read("p1", P + 1).press(*"D").press("A", "A").wait(20).read("dnb", S + 8, 8).wait(10).run(save=name)
         a = n
-        n = Snes().read("dnb", S + 8, 8).press("S+L", "U", "U", "U", "A", "A").wait(20).read("vuelve", S, 0x300).read("kit", "kitofs", 1, True).wait(5)
+        n = Snes().read("dnb", S + 8, 8).press("S+L", "S+L", "U", "U", "U", "A", "A").wait(20).read("vuelve", S, 0x300).read("kit", "kitofs", 1, True).wait(5)
         n.poke(S + 3, [ord("1")]).poke(S + 64, [0] * 36).poke(S + 256, [0] * 128).wait(20).run(save=name)
         b = n
         c = Snes().read("magia", S, 4).read("mix", S + 64, 36).read("ins", S + 256, 128).read("p1", P + 1).run(save=name)

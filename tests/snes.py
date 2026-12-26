@@ -10,7 +10,8 @@ import tempfile
 import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ROM = os.path.join(ROOT, "build", "bottlebeats.sfc")
+FX = "fx" in os.environ.get("ROM", "")                       # ROM=fx prueba la version con Super FX
+ROM = os.path.join(ROOT, "build", "bottlebeats_fx.sfc" if FX else "bottlebeats.sfc")
 REGION = os.environ.get("REGION", "Ntsc")
 KEYS = dict(A="a", B="b", X="x", Y="y", l="l", r="r", S="select", T="start", U="up", D="down", L="left", R="right")
 
@@ -19,15 +20,16 @@ def symbols(f):
     return {k: int(v, 16) for v, k in (l.split() for l in open(os.path.join(ROOT, "build", f)))}
 
 
-SYM, SPC = symbols("symbols.txt"), symbols("spc_symbols.txt")
+SYM, SPC = symbols("symbols_fx.txt" if FX else "symbols.txt"), symbols("spc_symbols.txt")
 
 LUA = r"""
 local mem, smem = emu.memType.snesMemory, emu.memType.spcMemory
 local EV, LAST, DSP = {%(events)s}, %(last)d, %(dsp)s
+local PILOT = %(pilot)s
 local n, held, log, missed, watch = 0, {}, {}, 0, false
 local reg = 0
 local function hex(s) return (s:gsub('.', function(c) return string.format('%%02x', c:byte()) end)) end
-emu.addEventCallback(function() emu.setInput(held, 0) end, emu.eventType.inputPolled)
+emu.addEventCallback(function() emu.setInput(PILOT and n >= PILOT.from and PILOT.go(n) or held, 0) end, emu.eventType.inputPolled)
 emu.addMemoryCallback(function()                       -- cuadro perdido: el NMI llega y no hay nada listo
   if watch and emu.read(%(ready)d, mem) == 0 then missed = missed + 1 end
 end, emu.callbackType.exec, %(nmi)d, %(nmi)d, emu.cpuType.snes, mem)
@@ -83,7 +85,8 @@ def forget(name):
 class Snes:
     BOOT = 200                                                # cuadros hasta que termina de cargar los samples
 
-    def __init__(self, dsp=False):
+    def __init__(self, dsp=False, pilot=None):
+        self.pilot = pilot or "nil"                           # tabla de Lua {from=cuadro, go=function(n)} que maneja sola
         self.t, self.ev, self.dsp, self.names = self.BOOT, {}, dsp, []
 
     def _add(self, s):
@@ -135,7 +138,7 @@ class Snes:
         ev = ",".join(f"[{t}]={{{','.join(v)}}}" for t, v in self.ev.items())
         fd, p = tempfile.mkstemp(".lua", dir=d)
         with os.fdopen(fd, "w") as f:
-            f.write(LUA % dict(events=ev, last=self.t + 2, dsp="true" if self.dsp else "false", ready=SYM["ready"], nmi=SYM["nmi"]))
+            f.write(LUA % dict(pilot=self.pilot, events=ev, last=self.t + 2, dsp="true" if self.dsp else "false", ready=SYM["ready"], nmi=SYM["nmi"]))
         try:
             r = subprocess.run([os.path.join(d, "Mesen.exe"), "--testrunner", rom, p], capture_output=True, text=True, timeout=55, cwd=d)
         finally:

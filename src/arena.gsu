@@ -1,0 +1,322 @@
+; ============================================================
+;  Bottle Arena en el Super FX: 112 rayos, columnas de 2 x 128 pixeles, 16 colores
+;  Tablas y pantalla en la RAM del cartucho; texturas en el ROM (banco puesto por la CPU).
+; ============================================================
+SCREEN = $8000
+RDEL   = $C000             ; 1/|seno| de 2560 rumbos
+RSN    = $D400             ; |seno| x 32767
+HT     = $E800             ; por distancia: primera fila, filas, v inicial, paso de v
+ROFF   = $FC00
+RCOS   = $FCE0
+ZB     = $FDC0
+AMAP   = $FEA0
+P_X    = $FFA0             ; jugador, rumbo x 4 y rayos que tocan
+P_Y    = $FFA2
+P_H    = $FFA4
+P_C    = $FFA6
+P_E    = $FFA8
+V_RA   = $FFAA
+V_D    = $FFAC
+V_S    = $FFAE
+V_T    = $FFB0
+V_U    = $FFB2
+
+clear:
+  iwt r1,#SCREEN
+  iwt r12,#7168
+  ibt r0,#0
+  cache
+  move r13,r15
+  stw (r1)
+  inc r1
+  loop
+  inc r1
+  stop
+  nop
+
+rays:
+  iwt r0,#TEXFX_BANK       ; banco de las texturas
+  romb
+  ibt r0,#0
+  ramb
+  cache
+ray:
+  lm r5,(P_C)
+  with r5
+  add r5
+  iwt r0,#ROFF
+  to r1
+  add r5
+  to r3
+  ldw (r1)
+  lm r0,(P_H)
+  add r3
+  iwt r3,#2047
+  and r3
+  sm (V_RA),r0
+  add r0
+  iwt r3,#RDEL
+  to r1
+  add r3
+  to r7                    ; r7 = distancia entre lineas verticales, r8 entre horizontales
+  ldw (r1)
+  iwt r0,#1024
+  with r1
+  add r0
+  to r8
+  ldw (r1)
+  ; --- hasta la primera linea vertical
+  lm r0,(P_X)
+  lob
+  ibt r9,#1
+  lm r3,(V_RA)
+  iwt r4,#1024
+  from r3
+  cmp r4
+  bcs @xl
+  nop
+  iwt r3,#255
+  xor r3
+  bra @xm
+  nop
+@xl:
+  ibt r9,#-1
+@xm:
+  swap                     ; x 128
+  lsr
+  move r6,r7
+  lmult
+  with r4
+  add r4
+  rol
+  move r3,r0
+  ; --- y horizontal
+  lm r0,(P_Y)
+  lob
+  sm (V_D),r0
+  lm r0,(V_RA)
+  iwt r4,#512
+  sub r4
+  iwt r4,#1024
+  cmp r4                   ; sin prestamo desde 1024 (los negativos son grandes sin signo)
+  bcs @yu
+  nop
+  ibt r10,#16
+  lm r0,(V_D)
+  iwt r5,#255
+  xor r5
+  bra @ym
+  nop
+@yu:
+  ibt r10,#-16
+  lm r0,(V_D)
+@ym:
+  swap
+  lsr
+  move r6,r8
+  lmult
+  with r4
+  add r4
+  rol
+  move r5,r0
+  ; --- celda de partida
+  lm r0,(P_Y)
+  hib
+  add r0
+  add r0
+  add r0
+  add r0
+  move r1,r0
+  lm r0,(P_X)
+  hib
+  with r1
+  add r0
+  iwt r0,#AMAP
+  with r1
+  add r0
+@dda:
+  from r3
+  cmp r5
+  bcs @y
+  nop
+  with r3
+  add r7
+  with r1
+  add r9
+  ldb (r1)
+  add #0
+  beq @dda
+  nop
+  dec r0
+  sm (V_T),r0
+  from r3
+  to r3
+  sub r7
+  sm (V_D),r3
+  ibt r0,#0
+  sm (V_S),r0
+  lm r0,(V_RA)             ; cara este u oeste: la textura sigue la y
+  add r0
+  iwt r1,#RSN+1024
+  to r1
+  add r1
+  to r6
+  ldw (r1)
+  lm r1,(P_Y)
+  move r5,r10
+  bra @tex
+  nop
+@y:
+  with r5
+  add r8
+  with r1
+  add r10
+  ldb (r1)
+  add #0
+  beq @dda
+  nop
+  dec r0
+  sm (V_T),r0
+  from r5
+  to r3
+  sub r8
+  sm (V_D),r3
+  ibt r0,#1                ; las caras norte y sur, un tono mas oscuras
+  sm (V_S),r0
+  lm r0,(V_RA)
+  add r0
+  iwt r1,#RSN
+  to r1
+  add r1
+  to r6
+  ldw (r1)
+  lm r1,(P_X)
+  move r5,r9
+@tex:                      ; r3 = distancia, r6 = seno, r1 = posicion, r5 = paso (su signo)
+  from r3
+  lmult
+  with r4
+  add r4
+  rol
+  with r5
+  add r5
+  bcc @pos                 ; el bit 15 del paso es el signo
+  nop
+  not
+  inc r0
+@pos:
+  add r1
+  lob
+  lsr
+  lsr
+  lsr
+  sm (V_U),r0
+  ; --- distancia sin ojo de pez
+  lm r5,(P_C)
+  with r5
+  add r5
+  iwt r0,#RCOS
+  to r1
+  add r5
+  to r6
+  ldw (r1)
+  from r3
+  lmult
+  with r4
+  add r4
+  rol
+  move r3,r0
+  iwt r0,#ZB
+  to r1
+  add r5
+  from r3
+  stw (r1)
+  ; --- textura: ((tipo x 4 + tono) x 32 + u) x 32
+  from r3
+  hib
+  lsr
+  lsr
+  lm r1,(V_S)
+  add r1
+  ibt r1,#3
+  cmp r1
+  bcc @sh
+  nop
+  ibt r0,#3
+@sh:
+  lm r1,(V_T)
+  with r1
+  add r1
+  with r1
+  add r1
+  add r1
+  mult #8
+  add r0
+  add r0
+  lm r1,(V_U)
+  add r1
+  add r0
+  add r0
+  add r0
+  add r0
+  add r0
+  iwt r1,#TEXFX_ADR
+  to r9
+  add r1
+  ; --- altura
+  from r3
+  lsr                      ; distancia / 8, x 8 bytes
+  lsr
+  lsr
+  add r0
+  add r0
+  add r0
+  iwt r1,#HT
+  to r1
+  add r1
+  to r2
+  ldw (r1)
+  inc r1
+  inc r1
+  to r12
+  ldw (r1)
+  inc r1
+  inc r1
+  to r8
+  ldw (r1)
+  inc r1
+  inc r1
+  to r7
+  ldw (r1)
+  lm r1,(P_C)
+  with r1
+  add r1
+  iwt r13,#@px
+@px:
+  from r8
+  hib
+  to r14
+  add r9
+  with r8
+  add r7
+  getc
+  plot
+  plot
+  dec r1
+  inc r2
+  loop
+  dec r1
+  ; --- rayo siguiente
+  lm r0,(P_C)
+  inc r0
+  sm (P_C),r0
+  lm r1,(P_E)
+  cmp r1
+  bcs @end
+  nop
+  iwt r15,#ray
+  nop
+@end:
+  rpix                     ; vacia los pixeles pendientes
+  stop
+  nop

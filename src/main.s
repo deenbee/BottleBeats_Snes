@@ -98,7 +98,7 @@ st:      .res 16
 msg:     .res 1            ; aviso temporal en la linea de ayuda
 msgn:    .res 1
 ; --- pestanas ---
-tab:     .res 1            ; 0 SEQ 1 TRK 2 INS 3 MIX 4 SONG 5 DEMO
+tab:     .res 1            ; 0 SEQ 1 TRK 2 INS 3 MIX 4 SONG 5 DEMO 6 GAME
 tfld:    .res 1            ; TRK: nota, instrumento, efecto, valor
 trk:     .res 1
 cins:    .res 1            ; INS: instrumento y renglon
@@ -114,6 +114,36 @@ v2:      .res 1
 pofs:    .res 2
 vu:      .res 11
 vup:     .res 11
+tp:      .res 3            ; columna de textura
+gmode:   .res 1            ; 0 editor, 1 Bottle Shooter, 2 Bottle Racer, 3 Bottle Arena
+cgame:   .res 1
+ma:      .res 2            ; multiplicacion
+mb:      .res 2
+mr:      .res 2
+mp:      .res 3            ; mapa del circuito
+; --- arena
+fx0:     .res 2
+fx1:     .res 2
+fy0:     .res 2
+fy1:     .res 2
+rcell:   .res 2
+rh:      .res 2
+rbuf:    .res 2
+rc:      .res 2
+ra:      .res 2
+rdx:     .res 2
+rdy:     .res 2
+rsx:     .res 2
+rsy:     .res 2
+rx:      .res 2
+ry:      .res 2
+rd:      .res 2
+rt:      .res 2
+rs:      .res 2
+mf:      .res 2
+mv:      .res 2
+jp:      .res 3
+zpend:
 
 .code
 ; ------------------------------------------------------------
@@ -121,13 +151,18 @@ start:
   sei
   clc
   xce
+  sep #$20
+  lda #1                   ; ROM rapida: el programa sigue en el banco $80
+  sta f:$00420D
+  jml BASE+fast
+fast:
   rep #$38
   ldx #$1FFF
   txs
   lda #0
   tcd
   sep #$20
-  pha
+  phk
   plb
   lda #$8F
   sta $2100
@@ -147,68 +182,7 @@ start:
   inx
   cpx #$1F00
   bne @z
-  ; --- video
-  lda #$80
-  sta $2115
-  ldx #$0000
-  stx $2116
-  ldx #GFX_BG_ADR
-  ldy #GFX_BG_LEN
-  lda #GFX_BG/65536
-  jsr vram
-  ldx #$2000
-  stx $2116
-  ldx #GFX_OB_ADR
-  ldy #GFX_OB_LEN
-  lda #GFX_OB/65536
-  jsr vram
-  stz $2121
-  ldx #GFX_PAL_ADR
-  stx $4302
-  lda #GFX_PAL/65536
-  sta $4304
-  ldx #512
-  stx $4305
-  stz $4300
-  lda #$22
-  sta $4301
-  lda #1
-  sta $420B
-  lda #1                   ; modo 1, tiles de 8x8
-  sta $2105
-  lda #$10                 ; mapa de BG1 en $1000
-  sta $2107
-  stz $210B
-  lda #$01                 ; sprites de 8 y 16 desde $2000
-  sta $2101
-  lda #$FF                 ; el fondo arranca una linea mas abajo, como los sprites
-  sta $210E
-  sta $210E
-  lda #$11
-  sta $212C
-  lda #$20                 ; ventana 1 para la mezcla de color: la luz del cabezal
-  sta $2125
-  lda #$FF                 ; ventana vacia hasta que haya cabezal
-  sta $2126
-  lda #$10
-  sta $2130
-  lda #$21
-  sta $2131
-  lda #$22                 ; suma verde y un poco de todo
-  sta $2132
-  lda #$4B
-  sta $2132
-  lda #$82
-  sta $2132
-  ; HDMA 7: bordes de la ventana
-  lda #$01
-  sta $4370
-  lda #$26
-  sta $4371
-  ldx #HTAB
-  stx $4372
-  stz $4374
-  jsr htab_off
+  jsr video_init
   jsr oam_clear
   ; --- cancion guardada
   ldx #0
@@ -270,6 +244,10 @@ main:
   bne @w
   jsr pads
   jsr input
+  lda gmode
+  beq @ed
+  jmp gloop
+@ed:
   jsr poll
   lda stage                ; redibujar se reparte en tres cuadros
   bne @part
@@ -287,6 +265,72 @@ main:
   jsr sprites
   jmp main
 
+video_init:                ; tiles, colores y registros del editor, con la pantalla apagada
+  lda #$80
+  sta $2115
+  ldx #$0000
+  stx $2116
+  ldx #GFX_BG_ADR
+  ldy #GFX_BG_LEN
+  lda #GFX_BG/65536
+  jsr vram
+  ldx #$2000
+  stx $2116
+  ldx #GFX_OB_ADR
+  ldy #GFX_OB_LEN
+  lda #GFX_OB/65536
+  jsr vram
+  stz $2121
+  ldx #GFX_PAL_ADR
+  stx $4302
+  lda #GFX_PAL/65536
+  sta $4304
+  ldx #512
+  stx $4305
+  stz $4300
+  lda #$22
+  sta $4301
+  lda #1
+  sta $420B
+  lda #1                   ; modo 1, tiles de 8x8
+  sta $2105
+  lda #$10                 ; mapa de BG1 en $1000
+  sta $2107
+  stz $210B
+  lda #$01                 ; sprites de 8 y 16 desde $2000
+  sta $2101
+  stz $210D
+  stz $210D
+  lda #$FF                 ; el fondo arranca una linea mas abajo, como los sprites
+  sta $210E
+  sta $210E
+  lda #$11
+  sta $212C
+  stz $212E
+  lda #$20                 ; ventana 1 para la mezcla de color: la luz del cabezal
+  sta $2125
+  lda #$FF                 ; ventana vacia hasta que haya cabezal
+  sta $2126
+  lda #$10
+  sta $2130
+  lda #$21
+  sta $2131
+  lda #$22                 ; suma verde y un poco de todo
+  sta $2132
+  lda #$4B
+  sta $2132
+  lda #$82
+  sta $2132
+  ; HDMA 7: bordes de la ventana
+  lda #$01
+  sta $4370
+  lda #$26
+  sta $4371
+  ldx #HTAB
+  stx $4372
+  stz $4374
+  jmp htab_off
+
 vram:                      ; A:X origen, Y bytes, a la direccion ya puesta en $2116
   stx $4302
   sta $4304
@@ -301,13 +345,28 @@ vram:                      ; A:X origen, Y bytes, a la direccion ya puesta en $2
 
 ; ------------------------------------------------------------
 nmi:
+  jml BASE+nmi2
+nmi2:
   rep #$30
   pha
   phx
   phy
+  phb
+  phk
+  plb
   sep #$20
   lda f:$004210
   inc frame
+  lda gmode
+  cmp #3
+  bne @na
+  .if FX
+  jsr FXUP
+  .else
+  jsr arena_nmi
+  .endif
+  bra @x
+@na:
   lda ready
   beq @x
   ldx #$0000
@@ -322,6 +381,12 @@ nmi:
   sta $4301
   lda #1
   sta $420B
+  lda gmode
+  cmp #2
+  bne @text
+  jsr race_nmi
+  bra @on
+@text:
   ldx #$1000
   stx $2116
   ldx #MAP
@@ -330,11 +395,20 @@ nmi:
   jsr vram
   lda #$80
   sta $420C
+  lda gmode
+  beq @on
+  stz $420C
+  lda g_shake              ; la bomba sacude el fondo
+  and #3
+  sta $210F
+  stz $210F
+@on:
   lda #$0F
   sta $2100
   stz ready
 @x:
   rep #$30
+  plb
   ply
   plx
   pla
@@ -557,7 +631,7 @@ in_sel:
   beq @wl
   lda tab
   inc a
-  cmp #6
+  cmp #7
   bcc @sw
   lda #0
   bra @sw
@@ -565,7 +639,7 @@ in_sel:
   lda tab
   dec a
   bpl @sw
-  lda #5
+  lda #6
 @sw:
   jsr set_tab
 @nw:
@@ -1025,6 +1099,10 @@ poll:                      ; ya sono el paso enviado?
   rts
 
 leds:                      ; luces de las filas que acaban de sonar
+  lda trg                  ; los juegos tambien siguen los sonidos
+  tsb g_trg
+  lda trg+1
+  tsb g_trg+1
   ldx #0
 @d:
   lsr trg
@@ -1702,7 +1780,7 @@ head:
   bne @z
   sep #$20
   ; --- pestanas
-  ldx #1*64+2
+  ldx #1*64
   ldy #t_tabs
   stz t0
 @tb:
@@ -1720,7 +1798,7 @@ head:
   inx
   inc t0
   lda t0
-  cmp #6
+  cmp #7
   bne @tb
   ; --- estado
   ldx #2*64+2
@@ -2183,7 +2261,7 @@ sprites:
   sta t1+1
   jsr spr
   ; botella: salta con cada negra
-  lda #232
+  lda #240
   sta t0
   lda #1
   ldy #0
@@ -2309,7 +2387,7 @@ tofs:    .byte 32,80,128,0
 penta:   .byte 0,3,5,7,10,12,15,17
 t_title: .byte "BOTTLE BEATS",0
 t_load:  .byte "LOADING SAMPLES",0
-t_tabs:  .byte "SEQ",0,"TRK",0,"INS",0,"MIX",0,"SONG",0,"DEMO",0
+t_tabs:  .byte "SEQ",0,"TRK",0,"INS",0,"MIX",0,"SONG",0,"DEMO",0,"GAME",0
 t_play:  .byte "PLAY ",0
 t_stop:  .byte "STOP ",0
 t_pat:   .byte "LOOP ",0
@@ -2325,7 +2403,7 @@ t_hins:  .byte "LR:INSTRUMENT  A:LISTEN",0
 t_hmix:  .byte "A:MUTE Y:SOLO X:ECHO LR:PAN",0
 t_hsong: .byte "B+PAD:PATTERN A:INS X:DEL",0
 t_hdemo: .byte "A:SELECT  START:PLAY",0
-helps:   .word t_htrk, t_hins, t_hmix, t_hsong, t_hdemo
+helps:   .word t_htrk, t_hins, t_hmix, t_hsong, t_hdemo, t_hgame
 msgs:    .word t_done, t_again, t_copy, t_paste, t_none, t_saved
 t_done:  .byte "SONG LOADED",0
 t_again: .byte "PRESS A AGAIN TO CONFIRM",0
@@ -2335,9 +2413,9 @@ t_none:  .byte "NOTHING THERE",0
 t_saved: .byte "SONG SAVED",0
 ; un tono por grupo: kick y snare, hats, resto de la percusion, melodia
 lane_col: .byte RED,RED,YELLOW,YELLOW,WHITE,WHITE,WHITE,WHITE,BLUE,BLUE,BLUE
-tab_n:   .byte 3,5,3,2,4,2
-tab_in:  .word in_seq, in_trk, in_ins, in_mix, in_song, in_demo
-tab_draw: .word draw_seq, draw_trk, draw_ins, draw_mix, draw_song, draw_demo
+tab_n:   .byte 3,5,3,2,4,2,2
+tab_in:  .word in_seq, in_trk, in_ins, in_mix, in_song, in_demo, in_game
+tab_draw: .word draw_seq, draw_trk, draw_ins, draw_mix, draw_song, draw_demo, draw_game
 t_notes: .byte "C-C#D-D#E-F-F#G-G#A-A#B-"
 t_fx:    .byte "-ASVRPDNC"
 .include "tabs.s"

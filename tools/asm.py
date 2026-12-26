@@ -112,8 +112,21 @@ class Base:
             self.pc, self.seg, self.scope = dict(code=self.org, ram=self.ram), "code", ""
             self.out, self.used = bytearray(self.size), bytearray(self.size)
             self.begin()
+            skip = []                                         # .if / .else / .endif
             for i, (where, l) in enumerate(self.lines):
                 try:
+                    k = l.split(None, 1)
+                    if k[0] == ".if":
+                        skip.append(not self.ev(k[1], True))
+                        continue
+                    if k[0] == ".else":
+                        skip[-1] = not skip[-1]
+                        continue
+                    if k[0] == ".endif":
+                        skip.pop()
+                        continue
+                    if any(skip):
+                        continue
                     self.line(i, l)
                 except (AsmError, KeyError, SyntaxError, TypeError, IndexError) as x:
                     raise SystemExit(f"{where}: {type(x).__name__} {x}\n    {l}")
@@ -229,6 +242,8 @@ class A65816(Base):
             return self.emit(0xF4, *b[:2])
         if op in ("jmp", "jsr"):
             return self.emit(M[(op, "abs" + mode)], *b[:2])
+        if op == "jml" and mode == "il":
+            return self.emit(0xDC, *b[:2])
         if op in ("jml", "jsl"):
             return self.emit(M[(op, "long")], *b)
         if mode in ("siy", "sr", "ix", "iy", "ily", "il", "i"):

@@ -1835,6 +1835,20 @@ hilite:
   lda #2
   bra @go
 @n4:
+  cmp #6
+  bne @n5
+  lda cgame
+  asl a
+  asl a
+  clc
+  adc cgame
+  adc #5
+  sta v0
+  lda #3
+  sta v1
+  lda #14
+  bra @go
+@n5:
   lda cdemo
   jsr demo_row
   sta v0
@@ -1921,3 +1935,4 @@ t_plen:  .byte "PATTERN LENGTH ",0
 t_slen:  .byte "SONG LENGTH    ",0
 t_slots: .byte "SAVE TO SLOT 1",0,"LOAD SLOT 1",0,"SAVE TO SLOT 2",0,"LOAD SLOT 2",0
 t_keys:  .byte "SELECT+PAD   TABS / TEMPO",0,"SELECT       SONG / LOOP",0,"SELECT+LR    KIT",0,"Y+A Y+X      COPY PASTE",0
+.include "game.s"

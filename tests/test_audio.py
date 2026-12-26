@@ -23,7 +23,7 @@ if len(sys.argv) > 4:
 fps = 60.1 if REGION == "Ntsc" else 50.0
 bpm, sw = song["bpm"], song["swing"]
 
-n = Snes(dsp=True).press("S+L").press(*"D" * demo).press("A", "A").wait(20).press("S+R")
+n = Snes(dsp=True).press("S+L", "S+L").press(*"D" * demo).press("A", "A").wait(20).press("S+R", "S+R")
 for _ in range((kit - song["kit"]) % 3):
     n.press("S+r")
 n.poke(S + 128, order).poke(S + 6, [len(order)]).wait(5).read("ram", 0, 65536, True).press("T")
