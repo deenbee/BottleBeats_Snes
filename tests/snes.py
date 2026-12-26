@@ -10,8 +10,7 @@ import tempfile
 import uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FX = "fx" in os.environ.get("ROM", "")                       # ROM=fx prueba la version con Super FX
-ROM = os.path.join(ROOT, "build", "bottlebeats_fx.sfc" if FX else "bottlebeats.sfc")
+ROM = os.path.join(ROOT, "build", "bottlebeats.sfc")
 REGION = os.environ.get("REGION", "Ntsc")
 KEYS = dict(A="a", B="b", X="x", Y="y", l="l", r="r", S="select", T="start", U="up", D="down", L="left", R="right")
 
@@ -20,7 +19,7 @@ def symbols(f):
     return {k: int(v, 16) for v, k in (l.split() for l in open(os.path.join(ROOT, "build", f)))}
 
 
-SYM, SPC = symbols("symbols_fx.txt" if FX else "symbols.txt"), symbols("spc_symbols.txt")
+SYM, SPC = symbols("symbols.txt"), symbols("spc_symbols.txt")
 
 LUA = r"""
 local mem, smem = emu.memType.snesMemory, emu.memType.spcMemory

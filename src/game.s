@@ -2,8 +2,7 @@
 ;  Pestana GAME, entrada y salida de los juegos, y Bottle Shooter
 ;  gmode: 0 editor, 1 Bottle Shooter, 2 Bottle Racer
 ; ============================================================
-REC    = $706600           ; records, detras de las canciones: "B3", botellas, carrera, arena
-TOPC   = $20               ; prioridad del texto: por delante de los sprites
+REC    = $706600           ; records, detras de las canciones: "B3", botellas, carrera
 NB = 8
 NS = 9
 NP = 8
@@ -51,7 +50,7 @@ in_game:
   beq @nv
   inc dirty
   jsr updown
-  lda #3
+  lda #2
   sta v2
   lda cgame
   jsr wrap
@@ -73,8 +72,6 @@ in_game:
   stz g_trg+1
   stz g_shake
   lda cgame
-  cmp #2
-  beq @arena
   cmp #1
   beq @race
   jsr shoot_init
@@ -84,12 +81,6 @@ in_game:
 @race:
   jsr race_init
   lda #2
-  sta gmode
-  rts
-
-@arena:
-  jsr arena_init
-  lda #3
   sta gmode
   rts
 
@@ -137,7 +128,7 @@ draw_game:
   inc t3
   inc t3
   lda t3
-  cmp #6
+  cmp #4
   bne @g
   lda #GRAY
   sta col
@@ -166,16 +157,12 @@ draw_game:
 ; ------------------------------------------------------------
 ;  Ciclo de los juegos: reemplaza al del editor mientras gmode no es 0
 gloop:
-  lda gmode                ; la arena lleva su propio ritmo de cuadros
-  cmp #3
-  beq @go
   lda #1
   sta ready
 @w:
   jsr poll
   lda ready
   bne @w
-@go:
   jsr pads
   lda pad
   and #J_SEL
@@ -195,13 +182,8 @@ gloop:
   jsr poll
   lda gmode
   cmp #1
-  bne @r0
-  jsr shoot
-  bra @c
-@r0:
-  cmp #3
   bne @r
-  jsr arena
+  jsr shoot
   bra @c
 @r:
   jsr race
@@ -1008,12 +990,12 @@ sh_draw:
   rts
 
 sh_hud:
-  lda #GRAY+TOPC
+  lda #GRAY
   sta col
   ldx #1*64+2
   ldy #t_score
   jsr puts
-  lda #WHITE+TOPC
+  lda #WHITE
   sta col
   rep #$20
   lda g_score
@@ -1024,11 +1006,11 @@ sh_hud:
   inx
   inx
   inx
-  lda #GRAY+TOPC
+  lda #GRAY
   sta col
   ldy #t_best
   jsr puts
-  lda #YELLOW+TOPC
+  lda #YELLOW
   sta col
   rep #$20
   lda g_best
@@ -1036,28 +1018,28 @@ sh_hud:
   sep #$20
   jsr put16
   ldx #2*64+2
-  lda #GRAY+TOPC
+  lda #GRAY
   sta col
   ldy #t_lives
   jsr puts
-  lda #RED+TOPC
+  lda #RED
   sta col
   lda g_lives
   ora #$30
   jsr putc
-  lda #GRAY+TOPC
+  lda #GRAY
   sta col
   ldy #t_level
   jsr puts
-  lda #GREEN+TOPC
+  lda #GREEN
   sta col
   lda g_level
   jsr put2
-  lda #GRAY+TOPC
+  lda #GRAY
   sta col
   ldy #t_combo
   jsr puts
-  lda #YELLOW+TOPC
+  lda #YELLOW
   sta col
   lda g_combo
   phx
@@ -1066,17 +1048,17 @@ sh_hud:
   ora #$30
   jsr putc
   ; --- mensajes
-  lda #WHITE+TOPC
+  lda #WHITE
   sta col
   ldy #t_blank
   lda g_st
   beq @run
-  lda #RED+TOPC
+  lda #RED
   sta col
   ldy #t_over
   ldx #11*64+18
   jsr puts
-  lda #YELLOW+TOPC
+  lda #YELLOW
   sta col
   ldy #t_again2
   lda g_new
@@ -1100,7 +1082,6 @@ points:  .byte 1,2,3,2,5,10,0
 kinds:   .byte 58,78,88,97,105,109,128
 t_game:  .byte "BOTTLE SHOOTER",0,"BOTTLES FALL TO YOUR BEAT",0,"PAD: MOVE   A: FIRE",0
          .byte "BOTTLE RACER",0,"DODGE BOTTLES AND RIVALS",0,"PAD: STEER A: GAS B: BRAKE",0
-         .byte "BOTTLE ARENA",0,"SPEAKERS BRING ENEMIES",0,"PAD: WALK A: FIRE LR: SIDE",0
          .byte "START: MUSIC ON OR OFF",0,"SELECT+LR PAD: LEAVE",0
 t_hgame: .byte "UP DOWN: CHOOSE  A: PLAY",0
 t_score: .byte "SCORE ",0
@@ -1114,4 +1095,3 @@ t_again2: .byte "   A: AGAIN    B: MENU    ",0
 t_newrec: .byte "NEW RECORD! A:AGAIN B:MENU",0
 t_pstart: .byte "  START: PLAY THE SONG    ",0
 .include "race.s"
-.include "arena.s"

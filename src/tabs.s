@@ -481,6 +481,36 @@ bitof_keep:                ; como bitof, conserva X
 ; ------------------------------------------------------------ INS
 ; A = parametro -> X = posicion en la cancion, v0 corrimiento, v1 maximo, v2 invertido
 ins_at:
+  pha
+  lda cins
+  cmp #8
+  bcc @ins
+  pla
+  dec a                    ; sinte: los dos primeros renglones son banco y preset
+  dec a
+  asl a
+  asl a
+  rep #$20
+  and #$FF
+  tax
+  sep #$20
+  lda a:dr_tab+1,x
+  sta v0
+  lda a:dr_tab+2,x
+  sta v1
+  stz v2
+  lda a:dr_tab,x
+  sta t0
+  lda cins
+  and #7
+  asl a
+  asl a
+  asl a
+  ora t0
+  ora #128
+  bra @pc2
+@ins:
+  pla
   asl a
   asl a
   rep #$20
@@ -509,6 +539,7 @@ ins_at:
   sta t0
 @pc:
   lda t0
+@pc2:
   rep #$20
   and #$FF
   tax
@@ -573,210 +604,14 @@ ins_set:                   ; A = valor, tras ins_at / ins_get
   and f:S_INST,x
   ora t0
   sta f:S_INST,x
+  lda cins
+  cmp #8
+  bcs @dr
   jmp send_par
+@dr:
+  jmp dr_send
 
-in_ins:
-  lda newl
-  and #K_L
-  beq @nl
-  lda cins
-  dec a
-  bra @si
-@nl:
-  lda newl
-  and #K_R
-  beq @nr
-  lda cins
-  inc a
-@si:
-  and #7
-  sta cins
-  inc dirty
-@nr:
-  lda new
-  and #J_U+J_D
-  beq @nv
-  jsr updown
-  lda #10
-  sta v2
-  lda cpar
-  jsr wrap
-  sta cpar
-@nv:
-  lda new
-  and #J_L+J_R
-  beq @nh
-  inc dirty
-  lda cpar
-  jsr ins_get
-  sta t1
-  lda new
-  and #J_R
-  beq @dn
-  lda t1
-  cmp v1
-  bcs @nh
-  inc a
-  bra @st
-@dn:
-  lda t1
-  beq @nh
-  dec a
-@st:
-  jsr ins_set
-@nh:
-  lda newl
-  and #K_A
-  beq @x
-  lda play
-  bne @x
-  lda cins
-  sta a2
-  bne @syn
-  lda #$14                 ; el 0 suena en la pista de bajo
-  sta ac
-  lda lastn
-  bra @go
-@syn:
-  lda #$15
-  sta ac
-  lda lastn+1
-@go:
-  sta a1
-  jmp apu
-@x:
-  rts
-
-draw_ins:
-  lda stage
-  cmp #2
-  bne @low
-  lda #4
-  jsr row_ptr
-  lda #WHITE
-  sta col
-  ldy #t_ins
-  jsr puts
-  lda cins
-  ora #$30
-  jsr putc
-  inx
-  inx
-  inx
-  inx
-  lda #YELLOW
-  sta col
-  ldy #t_bpc
-  lda f:S_KIT
-  cmp #2
-  bne @b
-  ldy #t_bchip
-@b:
-  jsr puts
-  lda #0
-  bra @go
-@low:
-  lda #5
-@go:
-  sta t3
-  clc
-  adc #5
-  sta t3+1
-@p:
-  lda t3
-  asl a
-  adc #6
-  jsr row_ptr
-  lda t3
-  rep #$20
-  and #$FF
-  phx
-  tax
-  sep #$20
-  lda a:par_col,x
-  plx
-  sta col
-  lda t3
-  asl a
-  asl a
-  asl a
-  rep #$20
-  and #$FF
-  clc
-  adc #t_par
-  tay
-  sep #$20
-  jsr puts
-  inx
-  inx
-  phx
-  lda t3
-  jsr ins_get
-  plx
-  sta t1
-  lda #YELLOW
-  sta col
-  lda t3
-  bne @num
-  lda t1                   ; la onda por su nombre
-  asl a
-  asl a
-  asl a
-  rep #$20
-  and #$FF
-  clc
-  adc #t_wave
-  tay
-  sep #$20
-  jsr puts
-  bra @next
-@num:
-  lda t1
-  jsr put2
-  inx
-  inx
-  lda v1                   ; barra de 16
-  cmp #31
-  bne @n31
-  lsr t1
-  bra @bar
-@n31:
-  cmp #7
-  bne @bar
-  asl t1
-  inc t1
-@bar:
-  ldy #0
-@bl:
-  lda #GREEN
-  sta col
-  tya
-  cmp t1
-  beq @on
-  bcs @off
-@on:
-  lda t1
-  beq @off
-  lda #(BAR+32)&255
-  bra @w
-@off:
-  lda #GRAY
-  sta col
-  lda #(BAR+33)&255
-@w:
-  jsr putc
-  iny
-  cpy #16
-  bne @bl
-@next:
-  inc t3
-  lda t3
-  cmp t3+1
-  beq @x
-  jmp @p
-@x:
-  rts
-
+.include "drum.s"
 ; ------------------------------------------------------------ MIX
 mix_x:                     ; X = lugar del valor del renglon en S_PARM
   lda cmix
@@ -800,48 +635,32 @@ mix_send:                  ; manda S_PARM + X
   jmp send_par
 
 in_mix:
+  lda cmix
+  cmp #11
+  bcc @tr
+  jmp in_fx
+@tr:
   lda new
   and #J_U+J_D
   beq @nv
   jsr updown
-  lda #14
+  lda #12
   sta v2
   lda cmix
   jsr wrap
   sta cmix
+  inc dirty
 @nv:
   lda new
   and #J_L+J_R
-  beq @nh
+  beq @trk
   jsr mix_x
   lda #15
   sta v2
-  lda cmix
-  cmp #13
-  bne @c
-  lda #6
-  sta v2
-@c:
   lda f:S_PARM,x
   jsr clamp
-  bne @ok
-  pha
-  lda cmix
-  cmp #13                  ; el tiempo del eco no baja de 1
-  bne @p
-  pla
-  lda #1
-  bra @ok
-@p:
-  pla
-@ok:
   sta f:S_PARM,x
   jsr mix_send
-@nh:
-  lda cmix
-  cmp #11
-  bcc @trk
-  rts
 @trk:
   lda newl
   and #K_L+K_R
@@ -1043,59 +862,7 @@ draw_mix:
   beq @echo
   jmp @t
 @echo:
-  stz t3
-@el:
-  lda t3
-  clc
-  adc #19
-  jsr row_ptr
-  lda #BLUE
-  sta col
-  lda t3
-  asl a
-  asl a
-  asl a
-  asl a
-  rep #$20
-  and #$FF
-  clc
-  adc #t_echo
-  tay
-  sep #$20
-  jsr puts
-  phx
-  lda t3
-  rep #$20
-  and #$FF
-  tax
-  sep #$20
-  lda f:S_PARM+33,x
-  plx
-  sta t1
-  jsr put2
-  inx
-  inx
-  ldy #0
-@bl:
-  lda #GREEN
-  sta col
-  tya
-  cmp t1
-  lda #(BAR+32)&255
-  bcc @w
-  lda #GRAY
-  sta col
-  lda #(BAR+33)&255
-@w:
-  jsr putc
-  iny
-  cpy #15
-  bne @bl
-  inc t3
-  lda t3
-  cmp #3
-  bne @el
-  rts
+  jmp draw_fx
 
 vu_read:                   ; el motor va mostrando pista x 16 + nivel
   lda $2142
@@ -1577,13 +1344,27 @@ in_demo:
   and #J_U+J_D
   beq @nv
   jsr updown
-  lda #13
+  lda #NSONG+5
   sta v2
   lda cdemo
   jsr wrap
   sta cdemo
   stz conf
+  inc dirty
 @nv:
+  lda new                  ; de lado: de las demos a guardar, y al reves
+  and #J_L+J_R
+  beq @ns
+  lda cdemo
+  cmp #NSONG
+  lda #0
+  bcs @sd
+  lda #NSONG
+@sd:
+  sta cdemo
+  stz conf
+  inc dirty
+@ns:
   lda newl
   and #K_A
   bne @a
@@ -1604,14 +1385,14 @@ in_demo:
 @do:
   stz conf
   lda cdemo
-  cmp #9
+  cmp #NSONG+1
   bcs @slot
   jsr stop
   lda cdemo
   jsr load_demo
   jmp loaded
 @slot:
-  jsr slot_x               ; 9 y 11 guardan, 10 y 12 cargan
+  jsr slot_x               ; las filas pares guardan y la siguiente carga
   lda cdemo
   and #1
   beq @load
@@ -1636,7 +1417,7 @@ in_demo:
 slot_x:                    ; X = lugar de la cancion guardada del renglon
   ldx #SONGLEN
   lda cdemo
-  cmp #11
+  cmp #NSONG+3
   bcc @x
   ldx #SONGLEN*2
 @x:
@@ -1664,41 +1445,86 @@ copy_song:                 ; de X a Y, dentro de la RAM con bateria
   plb
   rts
 
-demo_row:
-  cmp #9
+demo_row:                  ; dos paginas: las demos, y la cancion vacia con los lugares para guardar
+  cmp #NSONG
   bcc @a
-  adc #1
+  sbc #NSONG-1
+  cmp #2
+  bcs @a
+  dec a
 @a:
   clc
-  adc #5
+  adc #6
   rts
 
 draw_demo:
+  lda stage
+  dec a
+  beq @go
+  lda cdemo                ; al cambiar de pagina hay que limpiar la otra
+  cmp #NSONG
+  lda #0
+  rol a
+  cmp dpage
+  beq @rts
+  sta dpage
+  jmp ins_clr
+@rts:
+  rts
+@go:
+  lda #4
+  jsr row_ptr
+  lda #GRAY
+  sta col
+  ldy #t_pg0
+  lda dpage
+  beq @p0
+  ldy #t_pg1
+@p0:
+  jsr puts
+  lda dpage
+  bne @save
   stz t3
   ldy #t_demos
 @l:
-  lda t3
-  jsr demo_row
-  phy
-  jsr row_ptr
-  ply
+  jsr poll
   lda #WHITE
   sta col
+  lda t3
+  phy
+  jsr demo_row
+  jsr row_ptr
+  ply
   jsr puts
   iny
   inc t3
   lda t3
-  cmp #9
-  bne @c
-  ldy #t_slots
-@c:
-  cmp #13
+  cmp #NSONG
   bne @l
+  rts
+@save:
+  lda #NSONG
+  sta t3
+  ldy #t_empty
+@m:
+  lda #WHITE
+  sta col
+  lda t3
+  phy
+  jsr demo_row
+  jsr row_ptr
+  ply
+  jsr puts
+  iny
+  inc t3
+  lda t3
+  cmp #NSONG+5
+  bne @m
   ldx #SONGLEN             ; nombres de lo guardado
-  lda #16
+  lda #9
   jsr @name
   ldx #SONGLEN*2
-  lda #18
+  lda #11
   jsr @name
   lda #GRAY
   sta col
@@ -1707,7 +1533,7 @@ draw_demo:
 @k:
   lda t3
   clc
-  adc #21
+  adc #17
   phy
   jsr row_ptr
   ply
@@ -1782,18 +1608,12 @@ hilite:
   adc a:fld_x,x
   sta v1
   lda a:fld_w,x
-  bra @go
+  jmp @go
 @n1:
   cmp #2
   bne @n2
-  lda cpar
-  asl a
-  clc
-  adc #6
-  sta v0
-  lda #1
-  sta v1
-  lda #7
+  jsr ins_ctl
+  jsr ctl_box
   bra @go
 @n2:
   cmp #3
@@ -1808,9 +1628,8 @@ hilite:
   lda #4
   bra @go
 @ec:
-  adc #7
-  sta v0
-  lda #11
+  jsr fx_ctl
+  jsr ctl_box
   bra @go
 @n3:
   cmp #4
@@ -1869,7 +1688,7 @@ hilite:
   sta t0+1
   lda #6
   sta t1
-  lda #$12
+  lda #$22                 ; entre la textura y el texto
   sta t1+1
 @b:
   jsr spr
@@ -1933,6 +1752,9 @@ t_tempo: .byte "TEMPO          ",0
 t_swing: .byte "SWING          ",0
 t_plen:  .byte "PATTERN LENGTH ",0
 t_slen:  .byte "SONG LENGTH    ",0
+t_pg0:   .byte "DEMO SONGS       RIGHT:SAVE",0
+t_pg1:   .byte "SAVE AND LOAD    LEFT:DEMOS",0
+t_empty: .byte "NEW EMPTY SONG",0
 t_slots: .byte "SAVE TO SLOT 1",0,"LOAD SLOT 1",0,"SAVE TO SLOT 2",0,"LOAD SLOT 2",0
 t_keys:  .byte "SELECT+PAD   TABS / TEMPO",0,"SELECT       SONG / LOOP",0,"SELECT+LR    KIT",0,"Y+A Y+X      COPY PASTE",0
 .include "game.s"

@@ -1,15 +1,13 @@
 """Prueba los juegos: reglas, partida completa con piloto automatico, tempo de la musica y cuadros perdidos.
 Uso: python tests/test_game.py [prueba]"""
-import os
 import sys
 
-from snes import FX, REGION, SYM, Snes
+from snes import REGION, SYM, Snes
 from test_ui import check, first
 
 S = SYM
 SHOOT = ("S+L", "A")
 RACE = ("S+L", "D", "A")
-ARENA = ("S+L", "U", "A")
 
 
 def w(m, k):
@@ -113,8 +111,8 @@ def lap(frames=2500):
     check("pasa de circuito", st[-1] >= 2, True)
     check("suma tiempo y puntos", (any(b > a for a, b in zip(tm, tm[1:])), w(n.mem, "score") > 80), (True, True))
     tempo(n, frames // 100 * 100 + 1)
-    # solo mientras carga el circuito nuevo; con Super FX la CPU va a 2.68 MHz y se escapa alguno corriendo
-    assert n.missed <= 4 * (st[-1] - 1) + (frames // 200 if FX else 0), n.missed
+    # solo mientras carga el circuito nuevo
+    assert n.missed <= 4 * (st[-1] - 1), n.missed
 
 
 def rules():
@@ -156,107 +154,7 @@ def rules():
     check("otra carrera y salir", (m["otra"][0], m["time"][0], m["sale"][0], m["tab"][0]), (0, 40, 0, 0))
 
 
-# apunta al enemigo mas cercano, tira y se acerca
-HUNT = """{from=%d, go=function(n)
-  local r = function(a) return emu.read16(a, mem) end
-  local X, Y, K, S, V = %d, %d, %d, %d, %d
-  local best, bd = nil, 1e9
-  for i = 2, 16, 2 do
-    local k = emu.read(K + i, mem)
-    if k > 0 and k < 5 then
-      local dx, dy = r(X + i) - r(X), r(Y + i) - r(Y)
-      if dx * dx + dy * dy < bd then best, bd = i, dx * dx + dy * dy end
-    end
-  end
-  if not best then return {} end
-  local e = (math.atan(r(X + best) - r(X), r(Y) - r(Y + best)) * 256 / math.pi - r(%d) + 256) %% 512 - 256
-  return {a=math.abs(e) < 12, left=e < -5, right=e > 5, up=bd > 700 * 700 and n %% 90 < 45, l=n %% 200 < 30}
-end}"""
-
-
-def hunt():
-    n = Snes(pilot=HUNT % (Snes.BOOT + 60, S["e_x"], S["e_y"], S["e_k"], S["e_s"], S["e_v"], S["a_h"])).press(*ARENA).wait(40).read("c0", "cnt", 1, True)
-    for i in range(18):
-        n.wait(98).read(f"hp{i}", "a_hp").read(f"dt{i}", "a_dt")
-    n.read("c1", "cnt", 1, True).read("score", "g_score", 2).read("wave", "a_wave").run()
-    dt = [n.mem[f"dt{i}"][0] for i in range(18)]
-    print("   puntaje", w(n.mem, "score") * 10, "ronda", n.mem["wave"][0], "energia", [n.mem[f"hp{i}"][0] for i in range(18)], "\n   cuadros de video por imagen", dt)
-    check("se puede jugar", (w(n.mem, "score") > 10, n.mem["wave"][0] > 1), (True, True))
-    tempo(n, 1801)
-    check("no baja de 15 imagenes por segundo", max(dt) <= 4, True)
-
-
-def arena():
-    n = Snes().press(*ARENA).wait(20).press("T").wait(20)
-    word = lambda a, v: n.poke(a, [v & 255, v >> 8 & 255])
-
-    def foe(k, x, y, slot=2):
-        for i in range(2, 18, 2):
-            n.poke(S["e_k"] + i, [0])
-        word(S["e_x"] + slot, x), word(S["e_y"] + slot, y)
-        n.poke(S["e_k"] + slot, [k])
-
-    def me(x=0x400, y=0x900, h=0):
-        word(S["e_x"], x), word(S["e_y"], y), word(S["a_h"], h), n.poke("a_hurt", [0]).poke("a_cool", [0]).poke("g_score", [0, 0])
-
-    for k in (1, 2, 3, 4):
-        me(), foe(k, 0x400, 0x600), n.poke("a_hp", [50]).wait(8).press("A").wait(8).read(f"k{k}", S["e_k"] + 2).read(f"p{k}", "g_score", 2).read(f"h{k}", "a_hp").wait(20)
-    me(), foe(1, 0x640, 0x600)
-    n.wait(8).press("A").wait(8).read("lado", S["e_k"] + 2)
-    me(0x780, 0xD80), foe(1, 0x780, 0x480)                   # detras de la pared del medio
-    n.wait(8).press("A").wait(8).read("pared", S["e_k"] + 2)
-    me(), foe(1, 0x400, 0x880), n.poke("a_hp", [50]).wait(12).read("golpe", "a_hp").wait(8).read("golpe2", "a_hp")
-    foe(0, 0, 0), me(0x400, 0x180), n.key("U").wait(60).key("").read("muro", S["e_y"], 2)
-    me(0x400, 0x900), n.key("r").wait(60).key("").read("costado", S["e_x"], 2).read("costy", S["e_y"], 2)
-    me(), n.key("R").wait(60).key("").wait(6).read("giro", "a_h", 2)
-    me(), foe(1, 0x400, 0x880), n.poke("a_hp", [5]).poke("g_score", [88, 0]).wait(20).read("fin", "g_st").read("best", "g_best", 2).wait(70).press("A").wait(10)
-    n.read("otra", "g_st").read("hp", "a_hp").press("S+R").wait(20).read("sale", "gmode").press("S+L", "A").wait(30).read("vuelve", "gmode").read("rec", 0x706606, 2).run()
-    m = n.mem
-    check("cada enemigo cae de un tiro", [m[f"k{k}"][0] in (0, 5) for k in (1, 2, 3, 4)], [True] * 4)
-    check("puntos", [w(m, f"p{k}") for k in (1, 2, 3, 4)], [1, 2, 10, 3])
-    check("la celeste cura", [m[f"h{k}"][0] for k in (1, 4)], [50, 70])
-    check("no le da de costado ni a traves de la pared", (m["lado"][0], m["pared"][0]), (1, 1))
-    check("golpe, con respiro entre uno y otro", (m["golpe"][0], m["golpe2"][0]), (41, 41))
-    check("las paredes frenan", 0x130 <= w(m, "muro") <= 0x15A, True)
-    check("paso al costado", (w(m, "costado") > 0x500, abs(w(m, "costy") - 0x900) < 8), (True, True))
-    check("giro", 120 < w(m, "giro") < 200, True)
-    check("fin, record y otra partida", (m["fin"][0], w(m, "best"), m["otra"][0], m["hp"][0]), (1, 88, 0, 100))
-    check("salir y volver a entrar", (m["sale"][0], m["vuelve"][0], w(m, "rec")), (0, 3, 88))
-
-
-def rays():
-    """Las distancias a las paredes, contra un calculo aparte."""
-    import math
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-    import arena as art3d
-    P = [(0x400, 0x900, 0), (0x4A0, 0x930, 128), (0x780, 0xD80, 77), (0x660, 0x930, 300), (0x4C0, 0xAA0, 430)]
-    n = Snes().press(*ARENA).wait(30).press("T").wait(10)
-    for i, (x, y, h) in enumerate(P):
-        for a, v in ((S["e_x"], x), (S["e_y"], y), (S["a_h"], h)):
-            n.poke(a, [v & 255, v >> 8])
-        for k in range(2, 18, 2):
-            n.poke(S["e_k"] + k, [0])
-        n.poke("a_hp", [100]).wait(12).read(f"z{i}", "zbuf", 128)
-    n.run()
-    bad = tot = 0
-    for i, (x, y, h) in enumerate(P):
-        z = n.mem[f"z{i}"]
-        for c in range(5, 59):
-            off = math.atan((c * 4 + 2 - 128) / art3d.FOC)
-            near = []
-            for o in (-.02, 0, .02):                          # en los bordes vale cualquiera de los dos lados
-                a, d = h * math.pi / 256 + off + o, 0.0
-                while art3d.MAP[int(y - d * math.cos(a)) >> 8][int(x + d * math.sin(a)) >> 8] == ".":
-                    d += 2
-                near.append(d * math.cos(off))
-            got = z[c * 2] + 256 * z[c * 2 + 1]
-            bad += not min(near) * .97 - 12 <= got <= max(near) * 1.03 + 12
-            tot += 1
-    print(f"   {bad} de {tot} distancias fuera de lugar")
-    check("las paredes estan donde dice el mapa", bad <= tot // 50, True)
-
-
-TESTS = dict(rays=rays, shoot=shoot, full=full, rules=rules, lap=lap, arena=arena, hunt=hunt)
+TESTS = dict(shoot=shoot, full=full, rules=rules, lap=lap)
 if __name__ == "__main__":
     for t in sys.argv[1:] or TESTS:
         TESTS[t]()

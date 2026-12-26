@@ -19,17 +19,21 @@ S_PLEN = SONG+32
 S_ORDER = SONG+128
 S_PARM = SONG+64           ; mixer: 11 volumenes, 11 paneos, 11 ecos y los 3 valores del eco
 S_INST = SONG+256          ; 2 bancos x 8 instrumentos x 8 bytes
+S_DRUM = SONG+384          ; sinte de percusion: 8 sonidos x 8 bytes, marca, banco y preset de cada fila
+S_DMARK = S_DRUM+64
+S_DBANK = S_DRUM+65
+S_DSND = S_DRUM+66
 SONGLEN = $2200            ; detras quedan dos canciones guardadas
 CLIP   = $1200             ; patron copiado
 PATHI  = $02               ; los patrones empiezan en $70:0200, 256 bytes cada uno
 
 GX     = 48                ; grilla: x inicial, 12 por paso
-WHITE  = $00
-RED    = $04
-GRAY   = $08
-GREEN  = $0C
-YELLOW = $10
-BLUE   = $1C
+WHITE  = $20
+RED    = $24
+GRAY   = $28
+GREEN  = $2C
+YELLOW = $30
+BLUE   = $3C
 
 J_B = $80
 J_Y = $40
@@ -107,6 +111,12 @@ cmix:    .res 1            ; MIX: 0-10 pistas, 11-13 eco
 sx:      .res 1            ; SONG
 sy:      .res 1
 cdemo:   .res 1            ; DEMO
+dpage:   .res 1            ; pagina dibujada
+splash:  .res 1            ; pantalla de inicio
+spb:     .res 1
+spt:     .res 2
+spp:     .res 2
+spi:     .res 2
 conf:    .res 1            ; renglon esperando la segunda A
 v0:      .res 1
 v1:      .res 1
@@ -114,35 +124,12 @@ v2:      .res 1
 pofs:    .res 2
 vu:      .res 11
 vup:     .res 11
-tp:      .res 3            ; columna de textura
-gmode:   .res 1            ; 0 editor, 1 Bottle Shooter, 2 Bottle Racer, 3 Bottle Arena
+gmode:   .res 1            ; 0 editor, 1 Bottle Shooter, 2 Bottle Racer
 cgame:   .res 1
 ma:      .res 2            ; multiplicacion
 mb:      .res 2
 mr:      .res 2
 mp:      .res 3            ; mapa del circuito
-; --- arena
-fx0:     .res 2
-fx1:     .res 2
-fy0:     .res 2
-fy1:     .res 2
-rcell:   .res 2
-rh:      .res 2
-rbuf:    .res 2
-rc:      .res 2
-ra:      .res 2
-rdx:     .res 2
-rdy:     .res 2
-rsx:     .res 2
-rsy:     .res 2
-rx:      .res 2
-ry:      .res 2
-rd:      .res 2
-rt:      .res 2
-rs:      .res 2
-mf:      .res 2
-mv:      .res 2
-jp:      .res 3
 zpend:
 
 .code
@@ -182,8 +169,7 @@ fast:
   inx
   cpx #$1F00
   bne @z
-  jsr video_init
-  jsr oam_clear
+  jsr splash_on
   ; --- cancion guardada
   ldx #0
 @m:
@@ -224,10 +210,11 @@ fast:
   sta lasti+1
   lda #2
   sta lasti+2
-  ; --- pantalla de carga
-  jsr loading
-  jsr apu_boot
+  jsr apu_boot             ; con la pantalla de inicio a la vista
   jsr apu_setup
+  jsr splash_off
+  jsr video_init
+  jsr oam_clear
   jsr draw
   lda $4210
   lda #$81                 ; NMI y lectura automatica del control
@@ -296,7 +283,30 @@ video_init:                ; tiles, colores y registros del editor, con la panta
   sta $2105
   lda #$10                 ; mapa de BG1 en $1000
   sta $2107
-  stz $210B
+  lda #$14                 ; BG2: textura de fondo, mapa en $1400 y tiles en $4000
+  sta $2108
+  lda #$40
+  sta $210B
+  ldx #$1400
+  stx $2116
+  ldx #TX_M_ADR
+  ldy #TX_M_LEN
+  lda #TX_M/65536
+  jsr vram
+  ldx #$4000
+  stx $2116
+  ldx #TX_T_ADR
+  ldy #TX_T_LEN
+  lda #TX_T/65536
+  jsr vram
+  ldx #$2400               ; potes y faders, tiles 576 en adelante
+  stx $2116
+  ldx #CT_T_ADR
+  ldy #CT_T_LEN
+  lda #CT_T/65536
+  jsr vram
+  stz $210F
+  stz $210F
   lda #$01                 ; sprites de 8 y 16 desde $2000
   sta $2101
   stz $210D
@@ -304,7 +314,9 @@ video_init:                ; tiles, colores y registros del editor, con la panta
   lda #$FF                 ; el fondo arranca una linea mas abajo, como los sprites
   sta $210E
   sta $210E
-  lda #$11
+  sta $2110
+  sta $2110
+  lda #$13
   sta $212C
   stz $212E
   lda #$20                 ; ventana 1 para la mezcla de color: la luz del cabezal
@@ -313,7 +325,7 @@ video_init:                ; tiles, colores y registros del editor, con la panta
   sta $2126
   lda #$10
   sta $2130
-  lda #$21
+  lda #$23
   sta $2131
   lda #$22                 ; suma verde y un poco de todo
   sta $2132
@@ -357,16 +369,11 @@ nmi2:
   sep #$20
   lda f:$004210
   inc frame
-  lda gmode
-  cmp #3
-  bne @na
-  .if FX
-  jsr FXUP
-  .else
-  jsr arena_nmi
-  .endif
+  lda splash
+  beq @ed
+  jsr splash_nmi
   bra @x
-@na:
+@ed:
   lda ready
   beq @x
   ldx #$0000
@@ -653,7 +660,7 @@ in_sel:
   beq @kl
   lda f:S_KIT
   inc a
-  cmp #3
+  cmp #4
   bcc @sk
   lda #0
   bra @sk
@@ -661,7 +668,7 @@ in_sel:
   lda f:S_KIT
   dec a
   bpl @sk
-  lda #2
+  lda #3
 @sk:
   sta f:S_KIT
   jsr send_kit
@@ -1351,8 +1358,20 @@ send_song:                 ; todos los valores de la cancion al motor
 @p:
   jsr send_par
   inx
-  cpx #164
+  cpx #165
   bne @p
+  lda f:S_DMARK            ; una cancion sin sinte de percusion recibe el primer banco
+  cmp #DRMARK
+  beq @d
+  lda #0
+  jmp dr_bank
+@d:
+  ldx #128
+dr_all:                    ; manda los sonidos del sinte desde X hasta el final
+  jsr dr_send
+  inx
+  cpx #192
+  bne dr_all
   rts
 ; valor X de la cancion (0-127 instrumentos, 128-163 mixer y eco). Conserva X
 send_par:
@@ -1388,6 +1407,23 @@ send_par:
   sta a2
 @go:
   lda #$19
+  sta ac
+  jsr apu
+  plx
+  rts
+
+; valor X (128-191, desde S_INST) del sinte de percusion. Conserva X
+dr_send:
+  phx
+  lda f:S_INST,x
+  sta a2
+  rep #$20
+  txa
+  sec
+  sbc #128
+  sep #$20
+  sta a1
+  lda #$1A
   sta ac
   jsr apu
   plx
@@ -1655,39 +1691,6 @@ cls:
   cpx #1792
   bne @c
   sep #$20
-  rts
-
-loading:
-  jsr cls
-  lda #RED
-  sta col
-  ldx #13*64+20
-  ldy #t_title
-  jsr puts
-  lda #GRAY
-  sta col
-  ldx #15*64+16
-  ldy #t_load
-  jsr puts
-  lda #$80
-  sta $2115
-  ldx #$1000
-  stx $2116
-  ldx #MAP
-  ldy #1792
-  lda #0
-  jsr vram
-  ldx #$0000
-  stx $2102
-@o:
-  lda #$F0
-  sta $2104
-  sta $2104
-  inx
-  cpx #256
-  bne @o
-  lda #$0F
-  sta $2100
   rts
 
 draw:
@@ -2040,12 +2043,12 @@ row:
   iny
   dec t0
   bne @name
-  lda #$14                 ; paleta 5 bateria, 6 melodia
+  lda #$34                 ; paleta 5 bateria, 6 melodia
   sta col
   lda t3
   cmp #8
   bcc @pc
-  lda #$18
+  lda #$38
   sta col
 @pc:
   plx
@@ -2114,6 +2117,15 @@ help:
 @nomsg:
   lda tab
   beq @seq
+  cmp #3
+  bne @tb
+  lda cmix
+  cmp #11
+  bcc @tb
+  ldy #t_hfx
+  jmp puts
+@tb:
+  lda tab
   dec a
   asl a
   rep #$20
@@ -2239,7 +2251,7 @@ sprites:
   jsr oam_clear
   ldx #0
   stx oamx
-  lda #$2A                 ; los tres primeros son de 16x16
+  lda #$0A                 ; los dos primeros son de 16x16
   sta OAMHI
   ; cursor
   lda tab
@@ -2261,9 +2273,9 @@ sprites:
   sta t1+1
   jsr spr
   ; botella: salta con cada negra
-  lda #240
+  lda #244
   sta t0
-  lda #1
+  lda #3
   ldy #0
   pha
   lda play
@@ -2283,13 +2295,6 @@ sprites:
   stz t1
   lda #$30
   sta t1+1
-  jsr spr
-  lda t0+1
-  clc
-  adc #16
-  sta t0+1
-  lda #$20
-  sta t1
   jsr spr
   lda tab
   beq @lights
@@ -2385,21 +2390,20 @@ magic:   .byte "BBS2"
 bits:    .byte 1,2,4,8,16,32,64,128
 tofs:    .byte 32,80,128,0
 penta:   .byte 0,3,5,7,10,12,15,17
-t_title: .byte "BOTTLE BEATS",0
-t_load:  .byte "LOADING SAMPLES",0
 t_tabs:  .byte "SEQ",0,"TRK",0,"INS",0,"MIX",0,"SONG",0,"DEMO",0,"GAME",0
 t_play:  .byte "PLAY ",0
 t_stop:  .byte "STOP ",0
 t_pat:   .byte "LOOP ",0
 t_song:  .byte "SONG ",0
 t_bpm:   .byte "BPM ",0
-t_kits:  .byte "909",0,0,0,0,0,"808",0,0,0,0,0,"CHIP",0,0,0,0
+t_kits:  .byte "909",0,0,0,0,0,"808",0,0,0,0,0,"CHIP",0,0,0,0,"SYN",0
 t_nums:  .byte "1     5     9     13",0
 t_hdrum: .byte "A:STEP X:ACCENT SEL+LR:KIT",0
 t_hmel:  .byte "B:NOTE Y:INST",0
 t_hempty: .byte "A:NOTE X:OFF SEL+LR:KIT",0
 t_htrk:  .byte "B+PAD:EDIT A:PUT X:OFF",0
-t_hins:  .byte "LR:INSTRUMENT  A:LISTEN",0
+t_hins:  .byte "B+PAD:TURN LR:SOUND A:LISTEN",0
+t_hfx:   .byte "B+PAD:TURN  PAD:MOVE        ",0
 t_hmix:  .byte "A:MUTE Y:SOLO X:ECHO LR:PAN",0
 t_hsong: .byte "B+PAD:PATTERN A:INS X:DEL",0
 t_hdemo: .byte "A:SELECT  START:PLAY",0
@@ -2413,9 +2417,10 @@ t_none:  .byte "NOTHING THERE",0
 t_saved: .byte "SONG SAVED",0
 ; un tono por grupo: kick y snare, hats, resto de la percusion, melodia
 lane_col: .byte RED,RED,YELLOW,YELLOW,WHITE,WHITE,WHITE,WHITE,BLUE,BLUE,BLUE
-tab_n:   .byte 3,5,3,2,4,2,2
+tab_n:   .byte 3,5,3,2,4,3,2
 tab_in:  .word in_seq, in_trk, in_ins, in_mix, in_song, in_demo, in_game
 tab_draw: .word draw_seq, draw_trk, draw_ins, draw_mix, draw_song, draw_demo, draw_game
 t_notes: .byte "C-C#D-D#E-F-F#G-G#A-A#B-"
 t_fx:    .byte "-ASVRPDNC"
+.include "splash.s"
 .include "tabs.s"

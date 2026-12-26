@@ -1,8 +1,8 @@
-"""Las 8 canciones demo. Mismo formato de texto que Bottle Beats NES.
+"""Las canciones demo: 8 aqui y las 10 del sinte de percusion en songs_syn.py. Mismo formato de texto que Bottle Beats NES.
 
 Cada cancion trae dos bancos de 8 instrumentos: 'pc' (kits 909 y 808, nombres de kits.PATCH) y el del kit CHIP,
 que sale de los instrumentos de la NES: ATTACK DECAY SUST VOLUME DUTY SWEEP VIBRATO DETUNE.
-'mix' cambia el volumen de pistas y 'echo' es volumen, repeticion y tiempo.
+'mix' cambia el volumen de pistas y 'echo' es volumen, repeticion, tiempo y filtro.
 
 
 Baterias: 'x' = paso, 'X' = paso con acento.
@@ -12,7 +12,9 @@ Melodia: 16 celdas separadas por espacios:
 """
 import re
 
+import drums
 import kits
+import songs_syn
 
 LANES = ["KICK", "SNAR", "HATC", "HATO", "CLAP", "TOM", "PERC", "CRSH"]
 FX = "-ASVRPDNC"
@@ -23,7 +25,7 @@ T_RIFF = "C3:1/D00 . D#2:1/D01 . C3:1/D02 C3:1/D01 D#3:1/D02 D#3:1/D00 "
 T_RIFF2 = "C3:1/D02 . D#2:1/D02 . C3:1/D01 C3:1/D03 D#3:1/D01 D#3:1/D03 "
 T_BASS = ". . C1:0 . . . C1:0 . . . C1:0 . . . C1:0 D#1:0"
 T_STAB = ". . . C4:2/A37 . . C4:2/A37 . . . . D#4:2/A47 . . . ."
-TECHNO = dict(name="TECHNO", bpm=130, swing=0, kit=0, pc="BASS ACID STAB PLUCK PAD LEAD SINE HIT", patterns=[
+TECHNO = dict(drums="PUNCH", name="TECHNO", bpm=130, swing=0, kit=0, pc="BASS ACID STAB PLUCK PAD LEAD SINE HIT", patterns=[
     dict(KICK="X...X...X...X...", HATC="..x...x...x...x.", PERC="............x...", SYN1=T_RIFF * 2),
     dict(KICK="X...X...X...X...", CLAP="....X.......X...", HATO="..x...x...x...x.", HATC="xx.x.x..x..x.x.x",
          PERC="...x......x.....", SNAR=".............x.x", BASS=T_BASS, SYN1=T_RIFF * 2),
@@ -48,7 +50,7 @@ D_RIFF = "C#3:1 . F3:1 . . F2:1 C#3:1 . F3:1 . . F2:1 C#3:1 . F3:1 ."
 D_ECHO = ". . . C#4:3 . F4:3 . . F3:3 C#4:3 . F4:3 . . F3:3 C#4:3"
 D_PAD = "C#4:4/A47 . . . . . . . . . . . . . . ."
 D_PAD2 = "A#3:4/A37 . . . . . . . F3:4/A37 . . . . . . ."
-DNB = dict(name="DRUMBASS", bpm=174, swing=0, kit=0, pc="REESE PLUCK STAB SOFT PAD SYNC SINE HIT", inst=[
+DNB = dict(drums="METAL", name="DRUMBASS", bpm=174, swing=0, kit=0, pc="REESE PLUCK STAB SOFT PAD SYNC SINE HIT", inst=[
     [0, 11, 11, 15, 2, 0, 0, 0], [0, 6, 2, 9, 1, 0, 0, 0], [0, 4, 0, 9, 2, 0, 0, 0], [0, 5, 0, 4, 1, 0, 0, 1],
     [7, 12, 7, 6, 2, 5, 2, 1], [0, 8, 5, 10, 0, 3, 3, 0], [2, 10, 6, 7, 2, 0, 4, 0], [0, 2, 0, 8, 0, 0, 0, 0]],
     patterns=[
@@ -84,7 +86,7 @@ def ar(a, fa, b, fb, i=2):
 
 
 CH_D = dict(KICK="X.....x.X.....x.", SNAR="....X.......X...", HATC="x.x.x.x.x.x.x.x.", HATO="..x.......x.....")
-CHIP = dict(name="BOTTLEQ", bpm=150, swing=0, kit=2, pc="BASS LEAD PLUCK SOFT KEYS SYNC PAD HIT", inst=[
+CHIP = dict(drums="ARCADE", name="BOTTLEQ", bpm=150, swing=0, kit=2, pc="BASS LEAD PLUCK SOFT KEYS SYNC PAD HIT", inst=[
     [0, 8, 6, 15, 2, 0, 0, 0], [0, 10, 9, 11, 2, 0, 3, 0], [0, 6, 2, 8, 1, 0, 0, 0], [0, 5, 0, 7, 2, 0, 0, 1],
     [0, 7, 3, 9, 0, 0, 0, 0], [0, 10, 8, 10, 1, 0, 4, 0], [4, 12, 8, 6, 2, 0, 2, 0], [0, 3, 0, 9, 0, 2, 0, 0]],
     patterns=[
@@ -110,7 +112,7 @@ CHIP = dict(name="BOTTLEQ", bpm=150, swing=0, kit=2, pc="BASS LEAD PLUCK SOFT KE
 E_B = lambda n: f"{n}:0 . {n}:0 {n}:0 . {n}:0 {n}:0 . {n}:0 . {n}:0 {n}:0 . {n}:0 {n}:0 ."
 E_D = dict(KICK="X.....x...X.....", SNAR="....x.......x...", CLAP="....X.......X...", HATC="xxxxxxxxxxxxxxxx",
            PERC=".......x......x.")
-ELECTRO = dict(name="MIDNIGHT", bpm=112, swing=3, kit=1, pc="BASS LEAD SOFT PAD PLUCK SYNC KEYS HIT", inst=[
+ELECTRO = dict(drums="DEEP", name="MIDNIGHT", bpm=112, swing=3, kit=1, pc="BASS LEAD SOFT PAD PLUCK SYNC KEYS HIT", inst=[
     [0, 7, 5, 15, 2, 0, 0, 0], [1, 10, 9, 10, 1, 0, 4, 0], [0, 6, 0, 4, 1, 0, 0, 1], [5, 12, 9, 6, 2, 8, 2, 2],
     [0, 4, 0, 8, 0, 0, 0, 0], [0, 9, 4, 9, 3, 6, 3, 0], [0, 5, 0, 7, 2, 0, 0, 0], [0, 3, 0, 9, 1, 0, 0, 0]],
     patterns=[
@@ -139,7 +141,7 @@ ELECTRO = dict(name="MIDNIGHT", bpm=112, swing=3, kit=1, pc="BASS LEAD SOFT PAD 
 A_L1 = "A2:1/D00 A2:1/D01 A3:1/S30 A2:1/D02 . C3:1/D01 A2:1/D00 G3:1/S28 A2:1/D02 . A3:1/D01 A2:1/S30 E3:1/D02 . G2:1/D01 G#2:1/D00"
 A_L2 = "A2:1/D02 A3:1/S40 A2:1/D01 C4:1/S30 A2:1/D02 . E3:1/D01 A3:1/S28 A2:1/D02 G3:1/S30 A2:1/D01 . D#3:1/D02 E3:1/S18 G3:1/D01 A3:1/D02"
 A_B = ". . A1:0 . . . A1:0 . . . A1:0 . . . A1:0 G1:0"
-ACID = dict(name="ACID", bpm=138, swing=0, kit=0, pc="SUB ACIDSAW STAB PLUCK PAD LEAD BELL HIT", inst=[
+ACID = dict(drums="ELECTRO", name="ACID", bpm=138, swing=0, kit=0, pc="SUB ACIDSAW STAB PLUCK PAD LEAD BELL HIT", inst=[
     [0, 7, 6, 15, 2, 0, 0, 0], [0, 5, 3, 10, 1, 0, 0, 0], [0, 5, 0, 9, 2, 0, 0, 1], [0, 3, 0, 7, 0, 0, 0, 0],
     [8, 13, 8, 7, 2, 5, 2, 2], [0, 9, 5, 9, 1, 0, 3, 0], [0, 6, 0, 8, 0, 3, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -170,7 +172,7 @@ def hb(a, b):
 
 
 H_D = dict(KICK="X...X...X...X...", CLAP="....X.......X...", HATO="..x...x...x...x.", HATC="xx.xxx.xxx.xxx.x")
-HOUSE = dict(name="HOUSE", bpm=124, swing=2, kit=0, pc="ROUND LEAD KEYS SWELL PLUCK BELL STAB HIT", inst=[
+HOUSE = dict(drums="PUNCH", name="HOUSE", bpm=124, swing=2, kit=0, pc="ROUND LEAD KEYS SWELL PLUCK BELL STAB HIT", inst=[
     [0, 8, 5, 15, 2, 0, 0, 0], [0, 9, 7, 10, 1, 0, 3, 0], [0, 5, 0, 10, 2, 0, 0, 1], [6, 12, 8, 7, 2, 7, 2, 2],
     [0, 4, 0, 9, 0, 0, 0, 0], [0, 8, 4, 10, 2, 0, 4, 0], [0, 3, 0, 7, 1, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -204,7 +206,7 @@ AM, DM, E7, FM, GM, CM = (("A1", "C2", "E2"), ("D1", "F1", "A1"), ("E1", "G#1", 
                           ("G1", "B1", "D2"), ("C1", "E1", "G1"))
 AK, DK, EK, FK, GK, CK = (("A3", "37"), ("D4", "37"), ("E4", "47"), ("F4", "47"), ("G3", "47"), ("C4", "47"))
 C_D = dict(KICK="X.......X.......", HATC="X.xxX.xxX.xxX.xx", PERC="x...x...x...x...", TOM="......x.......xx", SNAR="....x.......x...")
-CUMBIA = dict(name="CUMBIA", bpm=98, swing=1, kit=1, pc="ROUND ORGAN KEYS BELL PLUCK LEAD SOFT HIT", inst=[
+CUMBIA = dict(drums="LATIN", name="CUMBIA", bpm=98, swing=1, kit=1, pc="ROUND ORGAN KEYS BELL PLUCK LEAD SOFT HIT", inst=[
     [0, 9, 6, 15, 2, 0, 0, 0], [0, 10, 8, 11, 1, 0, 4, 0], [0, 4, 0, 10, 2, 0, 0, 0], [0, 5, 2, 8, 0, 0, 3, 1],
     [0, 7, 3, 9, 3, 0, 0, 0], [0, 10, 9, 10, 2, 0, 5, 0], [0, 3, 0, 8, 0, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -222,7 +224,7 @@ CUMBIA = dict(name="CUMBIA", bpm=98, swing=1, kit=1, pc="ROUND ORGAN KEYS BELL P
 B_G = lambda a, b: " ".join([f"{a}:0"] * 3 + ["."] + [f"{a}:0"] * 2 + [".", f"{a}:0"] + [f"{b}:0"] * 3 + ["."] + [f"{b}:0"] * 2 + [".", f"{b}:0"])
 B_C = lambda a, fa, b, fb: f"{a}:2/A{fa} . . {a}:2/A{fa} . . {a}:2/A{fa} . {b}:2/A{fb} . . {b}:2/A{fb} . . {b}:2/A{fb} ."
 B_D = dict(KICK="X.x.X.x.X.x.X.x.", SNAR="....X.......X...", HATC="x.x.x.x.x.x.x.x.")
-BOSS = dict(name="BOSS", bpm=168, swing=0, kit=2, pc="BASS LEAD STAB SOFT PLUCK SYNC BELL HIT", inst=[
+BOSS = dict(drums="SPACE", name="BOSS", bpm=168, swing=0, kit=2, pc="BASS LEAD STAB SOFT PLUCK SYNC BELL HIT", inst=[
     [0, 6, 5, 15, 2, 0, 0, 0], [0, 10, 9, 11, 1, 0, 3, 0], [0, 6, 2, 9, 2, 0, 0, 1], [0, 4, 0, 9, 0, 0, 0, 0],
     [0, 7, 3, 10, 0, 2, 0, 0], [0, 11, 10, 11, 2, 0, 5, 0], [0, 5, 0, 7, 1, 0, 0, 0], [0, 2, 0, 9, 0, 0, 0, 0]],
     patterns=[
@@ -245,10 +247,10 @@ BOSS = dict(name="BOSS", bpm=168, swing=0, kit=2, pc="BASS LEAD STAB SOFT PLUCK 
          SYN1="E5:4 G5:4 B5:4 E6:4 B5:4 G5:4 E5:4 B4:4 F5:4 A5:4 C6:4 F6:4 C6:4 A5:4 F5:4 C5:4"),
     ], order=[1, 1, 1, 2, 3, 4, 3, 5, 3, 4, 3, 5, 6, 7, 6, 7, 8, 8, 3, 4, 3, 5, 6, 7, 6, 7, 8, 8, 1, 2])
 
-SONGS = [TECHNO, DNB, CHIP, ELECTRO, ACID, HOUSE, CUMBIA, BOSS]
-EMPTY = dict(name="MY SONG", bpm=125, swing=0, kit=0, pc=TECHNO["pc"], patterns=[], order=[1])
+SONGS = [TECHNO, DNB, CHIP, ELECTRO, ACID, HOUSE, CUMBIA, BOSS] + songs_syn.SONGS
+EMPTY = dict(drums="ANALOG", name="MY SONG", bpm=125, swing=0, kit=0, pc=TECHNO["pc"], patterns=[], order=[1])
 TITLES = ["TECHNO         130 909", "DRUM N BASS    174 909", "BOTTLE QUEST   150 CHIP", "MIDNIGHT GLASS 112 808",
-          "ACID BOTTLE    138 909", "GLASS HOUSE    124 909", "CUMBIA 8 BIT    98 808", "BOSS BREAKER   168 CHIP", "NEW EMPTY SONG"]
+          "ACID BOTTLE    138 909", "GLASS HOUSE    124 909", "CUMBIA 8 BIT    98 808", "BOSS BREAKER   168 CHIP"] + songs_syn.TITLES + ["NEW EMPTY SONG"]
 
 # mixer por defecto: 8 filas de bateria, bajo, synth 1 y synth 2
 VOL = [15] * 11
@@ -314,7 +316,7 @@ def image(s):
     inst = sum((kits.inst_bytes(p) for p in [kits.PATCH[n] for n in s["pc"].split()] + chip), [])
     assert len(inst) == 128
     head = list(b"BBS2") + [s["bpm"], s["swing"], len(order), s["kit"]] + list(s["name"].encode().ljust(8)[:8]) + [0] * 16
-    head += [16] * 32 + vol + PAN + ECHO + list(s.get("echo", (6, 9, 6))) + [0] * 28 + order + [0] * (128 - len(order))
-    head += inst + [0] * 128
+    head += [16] * 32 + vol + PAN + ECHO + list(s.get("echo", (6, 9, 6, 0))) + [0] * 27 + order + [0] * (128 - len(order))
+    head += inst + drums.block(s.get("drums", "ANALOG"))
     assert len(head) == 512, len(head)
     return bytes(head + sum((pattern(p) for p in s["patterns"]), []))

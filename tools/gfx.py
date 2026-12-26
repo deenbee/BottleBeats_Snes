@@ -1,6 +1,8 @@
 """Graficos: fuente, celdas de 12x16, sprites y paletas (4 bits por pixel)."""
 import numpy as np
 
+import texture
+
 # Fuente 5x7 por columnas (bit 0 = arriba), ASCII 32..95. La misma de Bottle Beats NES
 F = """0000000000 00005F0000 0007000700 147F147F14 242A7F2A12 2313086462 3649552250 0005030000 001C224100 0041221C00
 14083E0814 08083E0808 0050300000 0808080808 0060600000 2010080402 3E5149453E 00427F4000 4261514946 2141454B31
@@ -85,26 +87,18 @@ def lane_rows(lanes):
 
 
 def bottle():
-    """Botella de 16x32 con brillo."""
-    p = np.zeros((32, 16), int)
-    for y in range(1, 32):
-        r = 2.1 if y < 5 else 1.6 if y < 11 else min(5.6, 1.6 + (y - 11) * 1.0)
-        for x in range(16):
-            d = x - 7.5
-            if abs(d) <= r:
-                k = d / max(r, 1)
-                p[y, x] = 7 if y < 5 else 1 if k < -0.75 else 2 if k < -0.35 else 3 if k < 0.35 else 4 if k < 0.75 else 5
-                if 18 <= y <= 25 and abs(d) < r:
-                    p[y, x] = 6 if y in (18, 25) else 8 if (y - 18) % 3 == 1 and abs(d) < 3 else 7
-    p[13:17, 5] = p[27:30, 3] = 7
-    p[31, 2] = p[31, 13] = 0
+    """Botella de 8x16, en un sprite de 16x16."""
+    rows = ("...77...", "...77...", "...24...", "...24...", "...24...", "..2334..", ".223345.", ".173345.", ".173345.",
+            ".666666.", ".778877.", ".788887.", ".666666.", ".173345.", ".123345.", "..2345..")
+    p = np.zeros((16, 16), int)
+    p[:, :8] = [[int(c) if c != "." else 0 for c in r] for r in rows]
     return p
 
 
 def sprites():
     """Hoja de sprites: 16 tiles por fila. 0 botella, 2 cursor, 4 luz, 5 flecha, 6 parlante."""
     s = np.zeros((32, 128), int)
-    s[:, :16] = bottle()
+    s[:16, :16] = bottle()
     c = np.zeros((16, 16), int)
     c[0, :13] = c[15, :13] = c[:, 0] = c[:, 12] = 1
     c[1, 1:12] = c[14, 1:12] = c[1:15, 1] = c[1:15, 11] = 2
@@ -145,7 +139,9 @@ def palettes():
     ob = [["000000", "b8ffb8", "60e860", "20b830", "108020", "085010", "a06010", "f8f8f8", "d02020"],       # botella
           ["000000", "fff060", "a07000", "ffffff", "40ff40", "108010", "203070"]]                                       # cursor y luces
     out = b""
-    for p in bg + [[]] * 0 + ob:
+    for i, p in enumerate(bg + ob):
+        if i < 5 or i == 7:                                             # la textura usa los colores 10-15 que deja libres el texto
+            p = p + texture.RAMPS[i == 1].split()
         out += b"".join(rgb(c).to_bytes(2, "little") for c in p).ljust(32, b"\0")
     return out[:256].ljust(256, b"\0") + out[256:].ljust(256, b"\0")
 

@@ -14,12 +14,12 @@ import brr
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANES = ["kick", "snare", "hatc", "hato", "clap", "tom", "perc", "crash"]
-KITS = ["909", "808", "CHIP"]
+KITS = ["909", "808", "CHIP"]                                # el cuarto, SYN, no tiene samples: ver drums.py
 
 # sample: (frecuencia Hz, segundos, volumen 0-127). El paneo y el eco son del mixer
 SPEC = {
     "909": dict(kick=(16000, .30, 127), snare=(20000, .19, 96), hatc=(32000, .055, 62), hato=(24000, .20, 62),
-                clap=(20000, .15, 92), tom=(11025, .28, 104), perc=(22050, .035, 78), crash=(16000, .62, 66)),
+                clap=(20000, .15, 92), tom=(11025, .28, 104), perc=(22050, .035, 78), crash=(16000, .58, 66)),
     "808": dict(kick=(8000, .50, 116), snare=(20000, .11, 96), hatc=(32000, .055, 60), hato=(22050, .30, 56),
                 clap=(20000, .15, 92), tom=(8000, .20, 108), perc=(12000, .24, 60), crash=(16000, .55, 66)),
     "CHIP": dict(kick=(8000, .16, 79), snare=(12000, .16, 52), hatc=(32000, .04, 37), hato=(12000, .19, 35),
@@ -144,6 +144,26 @@ def cycle(fam, level, n):
 ZONES = [256, 128, 64]                                        # muestras por ciclo: graves, medios, agudos
 
 
+# ------------------------------------------------------------------ ruidos del sinte de percusion
+def noises():
+    """Tres ciclos de ruido: blanco, metal (seis cuadradas desafinadas, como en la 808) y el corto de la NES."""
+    white = np.random.default_rng(3).uniform(-1, 1, 1024)
+    h = np.zeros(512)
+    t = np.arange(512) / 512
+    for i, f in enumerate((205.3, 304.4, 369.6, 522.7, 540.0, 800.0)):
+        for k in range(1, 60, 2):
+            b = round(f * k / 62.5)
+            if b < 240:
+                h += np.sin(2 * np.pi * (b * t + (i * .37 + k * .11) % 1)) / k * min(1, (b * 62.5 / 3500) ** 1.5)
+    s, seq = 1, []
+    for _ in range(93):
+        seq.append(1 - 2 * (s & 1))
+        s = s >> 1 | ((s ^ s >> 6) & 1) << 14
+    short = np.array(seq, float)[np.arange(96) * 93 // 96]
+    norm = lambda x: x * min(.42 / np.sqrt((x ** 2).mean()), .92 / np.abs(x).max())
+    return [norm(x - x.mean()) for x in (white, h, short)]
+
+
 # ------------------------------------------------------------------ armado
 def cached(x, loop):
     d = os.path.join(ROOT, "build", "cache")
@@ -181,6 +201,10 @@ def build(base):
             p = round(fs * 4096 / 32000)
             kits += [add(drum(k, l), False), p & 255, p >> 8, vol, 0, 0, 0, 0]
         sizes[k] = len(blob) - a
+    a = len(blob)
+    for x in noises():
+        add(x, True)
+    sizes["ruidos"] = len(blob) - a
     d = b"".join(bytes([a & 255, a >> 8] * 2) for a in dirs)
     print("memoria de audio:", ", ".join(f"{k} {v}" for k, v in sizes.items()), f"= {len(blob)} bytes")
     return bytes(blob), d, kits

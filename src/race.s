@@ -1498,7 +1498,6 @@ race_draw:
   jsr oam_clear
   ldx #0
   stx oamx
-  stx a_zc
   lda play                 ; los parlantes laten con cada negra
   eor #1
   bne @nb2
@@ -1660,6 +1659,50 @@ draw_obj:                  ; objeto X
   tay
   sep #$20
   jmp meta
+; ma x t2 (8.8 los dos) -> A = t0, parte entera. Vuelve en 16 bits
+scalex:
+  sep #$20
+  lda ma+1
+  sta $4202
+  lda t2+1
+  sta $4203
+  rep #$20
+  nop
+  nop
+  lda $4216
+  sta t0
+  sep #$20
+  lda t2
+  sta $4203
+  nop
+  nop
+  nop
+  nop
+  lda $4217
+  jsr @add
+  lda ma
+  sta $4202
+  lda t2+1
+  sta $4203
+  nop
+  nop
+  nop
+  nop
+  lda $4217
+  jsr @add
+  rep #$20
+  lda t0
+  rts
+.a8
+@add:
+  clc
+  adc t0
+  sta t0
+  bcc @ax
+  inc t0+1
+@ax:
+  rts
+
 ; dibuja la lista Y en t0 (x, 16 bits), t2 (y), atributos t1+1
 meta:
   lda $0000,y
@@ -1686,16 +1729,6 @@ meta:
   cmp #65536-15
   bcc @skip16
 @in:
-  pha
-  clc                      ; una pared mas cercana tapa esta parte
-  adc #8
-  lsr a
-  and #126
-  tax
-  lda zbuf,x
-  cmp a_zc
-  pla
-  bcc @skip16
   ldx oamx
   cpx #512
   bcs @skip16

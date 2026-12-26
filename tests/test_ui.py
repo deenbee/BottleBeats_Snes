@@ -3,6 +3,7 @@ import os
 import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")]
+import drums
 import songs
 from snes import SPC, SYM, Snes, forget
 
@@ -63,11 +64,12 @@ def tracker():
 def instruments():
     I = S + 256
     n = Snes().press("S+R", "S+R").press("r").read("cins", "cins")
-    n.press("R").read("onda", I + 8).read("spc", 0x108, 1, True)                      # cuadrada -> pulso = 48
-    n.press("D", "L", "D", "R", "D", "R").read("tono", I + 9).read("vel", I + 10)
-    n.press("D", "R", "D", "R").read("adsr", I + 11).press("D", "R", "D", "R").read("adsr2", I + 12).press("D", "R").read("vol", I + 13)
-    n.press("D", "R").read("vib", I + 15).read("spcs", 0x108, 8, True).read("todo", I + 8, 8)
-    n.press("A").wait(8).read("suena", "act", 3, True).press("S+r", "S+r").press("U", "L").read("chip", I + 64 + 13).run()
+    n.press("B+R").read("onda", I + 8).read("spc", 0x108, 1, True)                    # cuadrada -> pulso = 48
+    n.press("R", "B+L", "R", "B+U", "R", "B+R").read("tono", I + 9).read("vel", I + 10).press("R", "B+U").read("vib", I + 15)
+    n.press("R").read("borde", "cpar").press("D").read("baja", "cpar").press("B+U").read("vol", I + 13)
+    n.press("L", "B+R").press("L", "B+U").read("adsr2", I + 12).press("L", "B+R", "L", "B+R").read("adsr", I + 11).press("L").read("borde2", "cpar")
+    n.read("spcs", 0x108, 8, True).read("todo", I + 8, 8).press("U").read("sube", "cpar")
+    n.press("A").wait(8).read("suena", "act", 3, True).press("S+r", "S+r").press("D", "R", "R", "R", "R", "B+D").read("chip", I + 64 + 13).run()
     m = first(n)
     d = list(TECH[256 + 8:256 + 16])
     check("onda, tambien en el motor", (m["cins"], m["onda"], m["spc"]), (1, 2, 48))
@@ -77,8 +79,32 @@ def instruments():
     check("volumen y vibrato", (m["vol"], m["vib"]), (d[5] + 4, d[7] + 16))
     t = list(n.mem["todo"])
     check("el motor tiene el instrumento editado", list(n.mem["spcs"]), [t[0] * 24] + t[1:])
+    check("la cruceta recorre las filas sin salirse", (m["borde"], m["baja"], m["borde2"], m["sube"]), (4, 9, 5, 0))
     check("A lo hace sonar", list(n.mem["suena"]), [0, 1, 0])
     check("el kit CHIP edita su propio banco", m["chip"], TECH[256 + 64 + 13] - 4)
+
+
+def synth():
+    """Sinte de percusion: kit SYN, preset, edicion, motor y canciones sin sus datos."""
+    D = S + 384
+    n = Snes().press("S+R", "S+R", "l").read("sin", "cins").press("S+l").read("kit", S + 7).press("r").read("cins", "cins")
+    n.press("R").wait(4).read("bank", D, 74).press("D", "R").wait(3).read("snd", D, 74)               # banco siguiente; solo el kick al otro
+    n.press("D", "B+R", "R", "B+R", "R", "B+D", "R", "B+R", "R", "B+R").read("tono", D, 8)
+    n.press("D", "L", "L", "L", "L", "B+R", "R", "R", "R", "R", "B+U").read("ruido", D, 8).read("spc", "DPAR", 64, True).read("song", D, 64)
+    n.press("D").read("vuelta", "cpar").press("l").read("inst", "cins").read("fila", "cpar").press("r", "S+r").read("fuera", "cins")
+    n.press("S+R", "S+R", "S+R").poke(D, [0] * 128).press("R", "D", "A", "A").wait(10)          # guarda sin datos del sinte
+    n.press("D", "A", "A").wait(20).read("vieja", D, 74).run()
+    m, B = first(n), list(drums.BANKS)
+    b = B.index(songs.TECHNO["drums"]) + 1
+    check("el sinte aparece solo con su kit", (m["sin"], m["kit"], m["cins"]), (7, 3, 8))
+    check("banco completo", list(n.mem["bank"]), drums.block(B[b])[:74])
+    k, a = list(n.mem["snd"]), drums.bank(B[b + 1])[:8]
+    check("preset de una sola fila", (k[:8], k[8:64], k[66], k[67]), (a, drums.bank(B[b])[8:], b + 1, b))
+    check("edicion del tono", list(n.mem["tono"])[:4], [(a[0] + 1) & 7, a[1] + 1, a[2] - 1, min(15, (a[3] & 15) + 1) | min(15, (a[3] >> 4) + 1) << 4])
+    check("el motor tiene lo mismo que la cancion", n.mem["spc"], n.mem["song"])
+    check("ruido", (n.mem["ruido"][5] >> 6, n.mem["ruido"][6] >> 4), ((a[5] >> 6) + 1, (a[6] >> 4) + 1))
+    check("renglones y salida del kit", (m["vuelta"], m["inst"], m["fila"], m["fuera"]), (0, 7, 0, 0))
+    check("una cancion vieja recibe el primer banco", list(n.mem["vieja"]), drums.block(B[0])[:74])
 
 
 def mixer():
@@ -86,7 +112,9 @@ def mixer():
     n.press("L").read("vol", S + 64).read("svol", 0x180, 1, True).press("r").read("pan", S + 75).read("span", 0x18B, 1, True)
     n.press("X").read("eco", S + 86).read("seco", 0x196, 1, True).press("A").read("mute", S + 16).press("A")
     n.press("Y").read("solo", S + 16, 2).press("Y").read("todas", S + 16, 2)
-    n.press("U").read("tiempo0", S + 99).hold("L", 200).read("tiempo", S + 99).read("st", 0x1A3, 1, True).press("U", "R").read("rep", S + 98)
+    n.press("U").read("caja", "cmix").press("B+R").wait(3).read("fx1", S + 97, 4).read("sfx", 0x1A1, 4, True).press("B+R").wait(3).read("fx2", S + 97, 4)
+    n.press("R", "B+U").read("nivel", S + 97).press("R", "R", "R", "R").read("fin", "cmix").press("B+R", "B+R", "B+R").read("filtro", S + 100).read("sfilt", 0x1A4, 1, True)
+    n.press("L").hold("B+R", 200).read("tiempo0", S + 99).hold("B+L", 200).read("tiempo", S + 99).read("st", 0x1A3, 1, True).press("L", "B+R").read("rep", S + 98).press("D").read("sale", "cmix")
     n.press("T").wait(60)
     for i in range(12):
         n.read(f"vu{i}", "vu", 11).wait(7)
@@ -98,7 +126,10 @@ def mixer():
     check("eco por pista", (m["eco"], m["seco"]), (1, 1))
     check("silencio", m["mute"], 1)
     check("solo y volver", (list(n.mem["solo"]), list(n.mem["todas"])), ([0xFE, 7], [0, 0]))
-    check("tiempo del eco entre 1 y 6", (m["tiempo0"], m["tiempo"], m["st"], m["rep"]), (6, 1, 1, 10))
+    fx = {k: list(v) for k, v in n.mem.items()}
+    check("caja de FX: DUB y DRY, tambien en el motor", (m["caja"], fx["fx1"], fx["sfx"], fx["fx2"]), (11, [10, 14, 6, 2], [10, 14, 6, 2], [0, 0, 1, 0]))
+    check("potes del eco", (m["nivel"], m["fin"], m["filtro"], m["sfilt"], m["rep"], m["sale"]), (1, 15, 3, 3, 1, 0))
+    check("tiempo del eco entre 1 y 6", (m["tiempo0"], m["tiempo"], m["st"]), (6, 1, 1))
     top = [max(n.mem[f"vu{i}"][t] for i in range(12)) for t in range(11)]
     check("vumetros solo de lo que suena", [t for t in range(11) if top[t]], [0, 2, 6, 9])
 
@@ -153,7 +184,7 @@ def saving():
     forget(name)
     slot = S + 0x2200
     try:
-        n = Snes().press("R", "A", "S+r", "S+L", "S+L").press(*"DDDDDDDDD").read("fila", "cdemo").press("A").read("antes", slot).press("A").wait(10)
+        n = Snes().press("R", "A", "S+r", "S+L", "S+L").press(*"D" * 19).read("fila", "cdemo").press("A").read("antes", slot).press("A").wait(10)
         n.read("ram", slot, 0x300).read("song", S, 0x300).press("D", "D", "D", "A", "A").read("vacio", "msgn").press("D", "A", "U", "D", "A").read("aviso", S + 8, 6)
         n.press("A").wait(20).read("tec", S + 8, 6).read("p1", P + 1).press(*"D").press("A", "A").wait(20).read("dnb", S + 8, 8).wait(10).run(save=name)
         a = n
@@ -163,7 +194,7 @@ def saving():
         c = Snes().read("magia", S, 4).read("mix", S + 64, 36).read("ins", S + 256, 128).read("p1", P + 1).run(save=name)
     finally:
         forget(name)
-    check("guardar pide confirmar", (a.mem["fila"][0], a.mem["ram"] == a.mem["song"]), (9, True))
+    check("guardar pide confirmar", (a.mem["fila"][0], a.mem["ram"] == a.mem["song"]), (19, True))
     check("un lugar vacio no se carga", a.mem["vacio"][0], 4)
     check("cargar pide confirmar y mover el cursor cancela", a.mem["aviso"], b"TECHNO")
     check("cargar una demo", (a.mem["tec"], a.mem["p1"][0], a.mem["dnb"]), (b"TECHNO", 0, b"DRUMBASS"))
@@ -173,7 +204,7 @@ def saving():
           (b"BBS2", TECH[64:100], TECH[256:384], 1))
 
 
-TESTS = dict(edit=edit, trk=tracker, ins=instruments, mix=mixer, song=order, play=playing, tabs=tabs, save=saving)
+TESTS = dict(edit=edit, trk=tracker, ins=instruments, syn=synth, mix=mixer, song=order, play=playing, tabs=tabs, save=saving)
 if __name__ == "__main__":
     for t in sys.argv[1:] or TESTS:
         TESTS[t]()

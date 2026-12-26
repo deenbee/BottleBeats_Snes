@@ -1,5 +1,4 @@
 Mesen.exe
 build/*
 !build/bottlebeats.sfc
-!build/bottlebeats_fx.sfc
 __pycache__/
